@@ -1,0 +1,200 @@
+import type { Range } from './check';
+import { prevWord } from './context';
+import { editableHost, readField } from './field';
+import { closeMenu, errorAt, openMenu } from './menu';
+import { createPainter, type Painter } from './paint';
+import { replaceInField } from './replaceField';
+import { createScheduler } from './scheduler';
+import { shiftRanges } from './shift';
+
+export type Ports = {
+  check(text: string): Promise<Range[]>;
+  suggest(word: string): Promise<string[]>;
+  addWord(word: string): Promise<void>;
+  // Aprendizaje por par (palabra anterior, palabra); opcional para no exigirlo en cada puerto.
+  learn?(prev: string, word: string, choice: string): Promise<void>;
+  accept?(prev: string, word: string): Promise<void>;
+};
+
+export function startCorrector(doc: Document, ports: Ports, painter: Painter = createPainter(doc)): { stop(): void } {
+  let host: Element | null = null;
+  let ranges: Range[] = [];
+  let lastText = '';
+  let observer: MutationObserver | null = null;
+  let seq = 0;
+  let scheduler: ReturnType<typeof createScheduler>;
+
+  const leave = () => {
+    scheduler.cancel();
+    seq++;
+    closeMenu();
+    observer?.disconnect();
+    observer = null;
+    if (host) painter.clear(host);
+    ranges = [];
+    lastText = '';
+    host = null;
+  };
+
+  const review = async () => {
+    const el = host;
+    if (!el) return;
+    const my = ++seq;
+    const { text } = readField(el);
+    if (!text) {
+      ranges = [];
+      painter.clear(el);
+      return;
+    }
+    try {
+      const found = await ports.check(text);
+      if (my !== seq || host !== el) return;
+      ranges = found;
+      lastText = text;
+      painter.paint(el, found);
+    } catch (err) {
+      console.warn('[correctorcillo] revisión fallida', err);
+    }
+  };
+
+  // Repinta al instante lo ya marcado, sin esperar la próxima revisión:
+  // los editores que reconstruyen su DOM rompen los subrayados viejos.
+  const refresh = () => {
+    if (!host || !ranges.length) return;
+    const { text } = readField(host);
+    if (text !== lastText) {
+      ranges = shiftRanges(lastText, text, ranges);
+      lastText = text;
+    }
+    painter.paint(host, ranges);
+  };
+
+  const watch = (el: Element) => {
+    if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) return;
+    if (typeof MutationObserver === 'undefined') return;
+    // Algunos editores insertan el texto sin disparar input: el cambio de DOM también cuenta.
+    let seen = readField(el).text;
+    observer = new MutationObserver(() => {
+      if (host !== el) return;
+      refresh();
+      const { text } = readField(el);
+      if (text === seen) return;
+      seen = text;
+      scheduler.touch();
+    });
+    observer.observe(el, { childList: true, subtree: true, characterData: true });
+  };
+
+  scheduler = createScheduler(300, () => {
+    void review();
+  }, 1000);
+
+  const inHost = (t: EventTarget | null): t is Element =>
+    t instanceof Element && !!host && (t === host || host.contains(t));
+
+  const onFocusIn = (ev: Event) => {
+    const t = ev.target;
+    if (!(t instanceof Element)) return;
+    const next = editableHost(t);
+    if (!next) return;
+    if (host && host !== next) leave();
+    if (host !== next) {
+      host = next;
+      watch(next);
+    }
+    scheduler.touch();
+  };
+
+  const onFocusOut = (ev: Event) => {
+    if (!inHost(ev.target)) return;
+    const next = (ev as FocusEvent).relatedTarget;
+    if (next instanceof Node && host!.contains(next)) return;
+    // Al cambiar de ventana o pestaña el campo sigue siendo el elemento activo.
+    const active = host!.ownerDocument.activeElement;
+    if (active && (active === host || host!.contains(active))) return;
+    leave();
+  };
+
+  const onInput = (ev: Event) => {
+    if (!inHost(ev.target)) return;
+    closeMenu();
+    refresh();
+    scheduler.touch();
+  };
+
+  const onKeyDown = (ev: Event) => {
+    if (!inHost(ev.target)) return;
+    const ke = ev as KeyboardEvent;
+    if (ke.key !== 'Enter' || ke.shiftKey) return;
+    if (host instanceof HTMLTextAreaElement && !ke.ctrlKey && !ke.metaKey) return;
+    scheduler.cancel();
+    closeMenu();
+    painter.clear(host!);
+    ranges = [];
+    seq++;
+    scheduler.touch();
+  };
+
+  const onSubmit = (ev: Event) => {
+    if (!host || !(ev.target instanceof Element) || !ev.target.contains(host)) return;
+    leave();
+  };
+
+  const onContextMenu = (ev: Event) => {
+    if (!host || !ranges.length || !inHost(ev.target)) return;
+    const { caret } = readField(host);
+    const err = errorAt(ranges, caret);
+    if (!err) return;
+    const me = ev as MouseEvent;
+    me.preventDefault();
+    me.stopPropagation();
+    const el = host;
+    const prev = prevWord(readField(el).text, err.start);
+    const known = err.suggestions ?? [];
+    // Las de contexto ya vienen calculadas; a las comunes se suman las del corrector.
+    const asked = err.kind === 'context' ? Promise.resolve([] as string[]) : ports.suggest(err.word);
+    void asked
+      .catch((e) => {
+        console.warn('[correctorcillo] sugerencias fallidas', e);
+        return [] as string[];
+      })
+      .then((more) => {
+        if (host !== el) return;
+        openMenu({
+          event: me,
+          error: err,
+          suggestions: [...new Set([...known, ...more])],
+          onSuggest: (word) => {
+            if (host !== el) return;
+            if (replaceInField(el, err.start, err.word, word)) void ports.learn?.(prev, err.word, word);
+            scheduler.touch();
+          },
+          onAdd: () => {
+            if (host !== el) return;
+            const done = err.kind === 'context' ? ports.accept?.(prev, err.word) : ports.addWord(err.word);
+            void Promise.resolve(done).then(() => scheduler.touch());
+          },
+        });
+      });
+  };
+
+  const cap: AddEventListenerOptions = { capture: true };
+  doc.addEventListener('focusin', onFocusIn, cap);
+  doc.addEventListener('focusout', onFocusOut, cap);
+  doc.addEventListener('input', onInput, cap);
+  doc.addEventListener('keydown', onKeyDown, cap);
+  doc.addEventListener('submit', onSubmit, cap);
+  doc.addEventListener('contextmenu', onContextMenu, cap);
+
+  return {
+    stop() {
+      leave();
+      doc.removeEventListener('focusin', onFocusIn, cap);
+      doc.removeEventListener('focusout', onFocusOut, cap);
+      doc.removeEventListener('input', onInput, cap);
+      doc.removeEventListener('keydown', onKeyDown, cap);
+      doc.removeEventListener('submit', onSubmit, cap);
+      doc.removeEventListener('contextmenu', onContextMenu, cap);
+    },
+  };
+}

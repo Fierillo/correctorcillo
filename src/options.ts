@@ -1,0 +1,162 @@
+// Página de opciones: mis palabras y lo aprendido por contexto, con exportar e importar.
+import { emptyLearned, parseLearned, type Learned } from './learned';
+import {
+  describeFix, describePair, exportData, LEARNED_KEY, listWords, mergeImport, parseImport,
+  removeAccepted, removeFix, removeWord, WORDS_KEY,
+} from './prefs';
+import { openUserDict } from './userDict';
+
+export type Area = { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
+export type Deps = { confirm(msg: string): boolean; download(name: string, json: string): void };
+
+const cleanWords = (raw: unknown) => (Array.isArray(raw) ? raw.filter((w): w is string => typeof w === 'string') : []);
+
+export async function startOptions(doc: Document, area: Area, deps: Deps = browserDeps(doc)): Promise<void> {
+  const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Array<Node | string>) => {
+    const el = Object.assign(doc.createElement(tag), props) as HTMLElementTagNameMap[K];
+    el.append(...kids);
+    return el;
+  };
+
+  // Se relee antes de cada cambio: otra pestaña pudo haber aprendido algo mientras tanto.
+  const readWords = async () => cleanWords((await area.get(WORDS_KEY))[WORDS_KEY]);
+  const readLearned = async () => parseLearned((await area.get(LEARNED_KEY))[LEARNED_KEY]);
+  let words = await readWords();
+  let learned = await readLearned();
+
+  const status = h('p', { className: 'estado' });
+  status.setAttribute('role', 'status');
+  const say = (msg: string, error = false) => {
+    status.textContent = msg;
+    status.classList.toggle('error', error);
+  };
+
+  const saveWords = async (change: (w: string[]) => string[]) => {
+    words = change(await readWords());
+    await area.set({ [WORDS_KEY]: words });
+    render();
+  };
+  const saveLearned = async (change: (l: Learned) => Learned) => {
+    learned = change(await readLearned());
+    await area.set({ [LEARNED_KEY]: learned });
+    render();
+  };
+
+  const item = (text: string, onDelete: () => void) => {
+    const del = h('button', { type: 'button', textContent: 'Borrar', className: 'borrar' });
+    del.setAttribute('aria-label', `Borrar «${text}»`);
+    del.addEventListener('click', onDelete);
+    return h('li', {}, h('span', { className: 'texto', textContent: text }), del);
+  };
+
+  // Mis palabras
+  const filter = h('input', { type: 'search', id: 'filtro', placeholder: 'Filtrar…' });
+  filter.setAttribute('aria-label', 'Filtrar mis palabras');
+  const newWord = h('input', { type: 'text', id: 'nueva', placeholder: 'Palabra nueva', autocomplete: 'off' });
+  newWord.setAttribute('aria-label', 'Palabra nueva');
+  const addForm = h('form', { className: 'fila' }, newWord, h('button', { type: 'submit', textContent: 'Agregar' }));
+  const wordList = h('ul');
+  const wordTitle = h('h2');
+  filter.addEventListener('input', () => render());
+  addForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    void (async () => {
+      const raw = newWord.value;
+      // Reutiliza el diccionario propio: misma validación y sin duplicados.
+      const dict = await openUserDict({ load: readWords, save: (w) => area.set({ [WORDS_KEY]: w }) });
+      if (!(await dict.add(raw))) return say(`No se agregó «${raw.trim()}»: ya está o no es una palabra (solo letras, sin espacios).`, true);
+      words = [...dict.words()];
+      newWord.value = '';
+      say(`Agregada «${raw.trim()}».`);
+      render();
+    })();
+  });
+
+  // Aprendido por contexto
+  const fixList = h('ul');
+  const acceptedList = h('ul');
+
+  // Archivo
+  const exportBtn = h('button', { type: 'button', id: 'exportar', textContent: 'Exportar JSON' });
+  exportBtn.addEventListener('click', () => {
+    deps.download('correctorcillo-diccionario.json', JSON.stringify(exportData(words, learned), null, 2));
+    say('Exportado.');
+  });
+  const importInput = h('input', { type: 'file', id: 'importar', accept: 'application/json,.json' });
+  importInput.addEventListener('change', () => {
+    const file = importInput.files?.[0];
+    if (!file) return;
+    void (async () => {
+      try {
+        let raw: unknown;
+        try {
+          raw = JSON.parse(await file.text());
+        } catch {
+          throw new Error('El archivo no es JSON válido.');
+        }
+        const inc = parseImport(raw);
+        const merged = mergeImport({ userWords: await readWords(), learned: await readLearned() }, inc);
+        await area.set({ [WORDS_KEY]: merged.userWords, [LEARNED_KEY]: merged.learned });
+        ({ userWords: words, learned } = merged);
+        render();
+        say(`Importado: ${inc.userWords.length} palabras, ${Object.keys(inc.learned.fixes).length} correcciones y ${inc.learned.accepted.length} pares aceptados.`);
+      } catch (err) {
+        say(`No se pudo importar: ${err instanceof Error ? err.message : String(err)}`, true);
+      } finally {
+        importInput.value = '';
+      }
+    })();
+  });
+  const clearBtn = h('button', { type: 'button', id: 'borrar-todo', className: 'peligro', textContent: 'Borrar todo' });
+  clearBtn.addEventListener('click', () => {
+    if (!deps.confirm('¿Borrar todas tus palabras y todo lo aprendido? No se puede deshacer (salvo que tengas una exportación).')) return;
+    void (async () => {
+      words = [];
+      learned = emptyLearned();
+      await area.set({ [WORDS_KEY]: words, [LEARNED_KEY]: learned });
+      render();
+      say('Se borró todo.');
+    })();
+  });
+
+  const section = (id: string, ...kids: Array<Node | string>) => h('section', { id }, ...kids);
+  doc.body.replaceChildren(
+    h('main', {},
+      h('h1', { textContent: 'Correctorcillo' }),
+      status,
+      section('palabras', wordTitle, addForm, filter, wordList),
+      h('section', { id: 'aprendido' },
+        h('h2', { textContent: 'Aprendido por contexto' }),
+        section('correcciones', h('h3', { textContent: 'Correcciones' }), h('p', { className: 'ayuda', textContent: 'Se marcan siempre con tu corrección primero.' }), fixList),
+        section('aceptados', h('h3', { textContent: 'No marcar acá' }), h('p', { className: 'ayuda', textContent: 'No se marcan después de esa palabra.' }), acceptedList),
+      ),
+      section('archivo', h('h2', { textContent: 'Copia de seguridad' }),
+        h('div', { className: 'fila' }, exportBtn, h('label', { className: 'boton' }, 'Importar JSON', importInput), clearBtn),
+        h('p', { className: 'ayuda', textContent: 'Importar suma lo del archivo a lo que ya tenés; no reemplaza nada.' }),
+      ),
+    ),
+  );
+
+  function render() {
+    const shown = listWords(words, filter.value);
+    wordTitle.textContent = `Mis palabras (${words.length})`;
+    wordList.replaceChildren(...shown.map((w) => item(w, () => void saveWords((ws) => removeWord(ws, w)))));
+    const fixes = Object.entries(learned.fixes).map(([k, c]) => [k, describeFix(k, c)] as const).sort((a, b) => a[1].localeCompare(b[1], 'es'));
+    fixList.replaceChildren(...fixes.map(([k, text]) => item(text, () => void saveLearned((l) => removeFix(l, k)))));
+    const accepted = [...learned.accepted].sort((a, b) => describePair(a).localeCompare(describePair(b), 'es'));
+    acceptedList.replaceChildren(...accepted.map((k) => item(describePair(k), () => void saveLearned((l) => removeAccepted(l, k)))));
+  }
+  render();
+}
+
+function browserDeps(doc: Document): Deps {
+  return {
+    confirm: (msg) => doc.defaultView?.confirm(msg) ?? false,
+    download(name, json) {
+      const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+      const a = Object.assign(doc.createElement('a'), { href: url, download: name });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  };
+}

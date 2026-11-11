@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { errorAt } from '../src/menu';
+import { closeMenu, openMenu } from '../src/menu';
+
+afterEach(() => {
+  closeMenu();
+  document.body.innerHTML = '';
+});
+
+describe('errorAt', () => {
+  const ranges = [
+    { word: 'cmo', start: 5, end: 8 },
+    { word: 'bein', start: 14, end: 18 },
+  ];
+
+  it('devuelve el error bajo el offset, también si el cursor está al final de la palabra', () => {
+    expect(errorAt(ranges, 5)?.word).toBe('cmo');
+    expect(errorAt(ranges, 7)?.word).toBe('cmo');
+    expect(errorAt(ranges, 8)?.word).toBe('cmo');
+  });
+
+  it('no devuelve nada si el offset no cae en un error', () => {
+    expect(errorAt(ranges, 0)).toBeUndefined();
+    expect(errorAt(ranges, 4)).toBeUndefined();
+    expect(errorAt(ranges, 9)).toBeUndefined();
+  });
+});
+
+describe('menú de sugerencias', () => {
+  it('si no hay error bajo el offset, no abre menú ni bloquea el menú nativo', () => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 });
+    const opened = openMenu({
+      event: ev,
+      error: undefined,
+      suggestions: ['cómo'],
+      onSuggest: () => {},
+      onAdd: () => {},
+    });
+    expect(opened).toBe(false);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(document.querySelector('.correctorcillo-menu')).toBeNull();
+  });
+
+  it('sobre un error, muestra "Agregar al diccionario" primero (no se corta abajo de la pantalla) y después las sugerencias', () => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 20 });
+    const opened = openMenu({
+      event: ev,
+      error: { word: 'cmo', start: 5, end: 8 },
+      suggestions: ['cómo', 'como', 'cm'],
+      onSuggest: () => {},
+      onAdd: () => {},
+    });
+    expect(opened).toBe(true);
+    expect(ev.defaultPrevented).toBe(true);
+    const menu = document.querySelector('.correctorcillo-menu')!;
+    const items = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+    expect(items).toEqual(['Agregar al diccionario', 'cómo', 'como', 'cm']);
+  });
+
+  it('elegir una sugerencia llama el callback con esa palabra y cierra el menú', () => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    const onSuggest = vi.fn();
+    openMenu({
+      event: ev,
+      error: { word: 'cmo', start: 5, end: 8 },
+      suggestions: ['cómo'],
+      onSuggest,
+      onAdd: () => {},
+    });
+    const btn = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')].find((b) => b.textContent === 'cómo')!;
+    btn.click();
+    expect(onSuggest).toHaveBeenCalledWith('cómo');
+    expect(document.querySelector('.correctorcillo-menu')).toBeNull();
+  });
+
+  it('Escape o un clic afuera cierra el menú', () => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    openMenu({
+      event: ev,
+      error: { word: 'cmo', start: 5, end: 8 },
+      suggestions: ['cómo'],
+      onSuggest: () => {},
+      onAdd: () => {},
+    });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('.correctorcillo-menu')).toBeNull();
+
+    openMenu({
+      event: ev,
+      error: { word: 'cmo', start: 5, end: 8 },
+      suggestions: ['cómo'],
+      onSuggest: () => {},
+      onAdd: () => {},
+    });
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(document.querySelector('.correctorcillo-menu')).toBeNull();
+  });
+});
+
+describe('menú de un error de contexto', () => {
+  it('muestra «No marcar acá» primero, sin «Agregar al diccionario», y después las sugerencias', () => {
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    const onAdd = vi.fn();
+    openMenu({
+      event: ev,
+      error: { word: 'pazo', start: 6, end: 10, kind: 'context', suggestions: ['pasó', 'paso'] },
+      suggestions: ['pasó', 'paso'],
+      onSuggest: () => {},
+      onAdd,
+    });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')];
+    expect(items.map((b) => b.textContent)).toEqual(['No marcar acá', 'pasó', 'paso']);
+    items[0].click();
+    expect(onAdd).toHaveBeenCalledTimes(1);
+  });
+});

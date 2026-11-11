@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { emptyLearned } from '../src/learned';
+import { describeFix, describePair, exportData, listWords, mergeImport, parseImport, removeAccepted, removeFix, removeWord } from '../src/prefs';
+
+describe('mis palabras', () => {
+  it('lista ordenada en español, sin importar mayúsculas', () => {
+    expect(listWords(['sats', 'Ñandú', 'bitcoin', 'Árbol', 'nodo'], '')).toEqual(['Árbol', 'bitcoin', 'nodo', 'Ñandú', 'sats']);
+  });
+
+  it('el filtro ignora mayúsculas y tildes', () => {
+    expect(listWords(['Árbol', 'arbolito', 'sats'], 'ARB')).toEqual(['Árbol', 'arbolito']);
+    expect(listWords(['Árbol', 'sats'], '  ')).toEqual(['Árbol', 'sats']);
+  });
+
+  it('borrar saca solo esa palabra', () => {
+    expect(removeWord(['sats', 'Sats', 'nodo'], 'Sats')).toEqual(['sats', 'nodo']);
+  });
+});
+
+describe('aprendido por contexto', () => {
+  const learned = { fixes: { 'que pazo': 'pasó', '<s> ola': 'hola' }, accepted: ['el pazo', '<s> echo'] };
+
+  it('muestra el inicio de oración con palabras', () => {
+    expect(describePair('<s> echo')).toBe('inicio de oración echo');
+    expect(describePair('el pazo')).toBe('el pazo');
+    expect(describeFix('que pazo', 'pasó')).toBe('que pazo → pasó');
+    expect(describeFix('<s> ola', 'hola')).toBe('inicio de oración ola → hola');
+  });
+
+  it('borrar una corrección o un par aceptado no toca lo demás', () => {
+    expect(removeFix(learned, 'que pazo')).toEqual({ fixes: { '<s> ola': 'hola' }, accepted: learned.accepted });
+    expect(removeAccepted(learned, 'el pazo')).toEqual({ fixes: learned.fixes, accepted: ['<s> echo'] });
+  });
+});
+
+describe('exportar e importar', () => {
+  const learned = { fixes: { 'que pazo': 'pasó' }, accepted: ['el pazo'] };
+
+  it('lo exportado se puede volver a importar tal cual', () => {
+    const json = JSON.parse(JSON.stringify(exportData(['sats', 'nodo'], learned)));
+    expect(json.version).toBe(1);
+    expect(parseImport(json)).toEqual({ userWords: ['nodo', 'sats'], learned });
+  });
+
+  it('acepta un archivo con solo una de las dos partes', () => {
+    expect(parseImport({ userWords: ['sats'] })).toEqual({ userWords: ['sats'], learned: emptyLearned() });
+    expect(parseImport({ learned: { fixes: {}, accepted: ['el pazo'] } }).learned.accepted).toEqual(['el pazo']);
+  });
+
+  it.each([
+    ['algo que no es objeto', 'hola'],
+    ['un objeto sin nada reconocible', { foo: 1 }],
+    ['palabras que no son una lista', { userWords: 'sats' }],
+    ['una palabra con espacios o números', { userWords: ['sats', 'no vale'] }],
+    ['una corrección que no es texto', { learned: { fixes: { 'que pazo': 3 }, accepted: [] } }],
+    ['un par mal formado', { learned: { fixes: {}, accepted: ['solo'] } }],
+    ['aprendido sin forma', { learned: [] }],
+  ])('rechaza basura con un mensaje: %s', (_, raw) => {
+    expect(() => parseImport(raw)).toThrow(/archivo|palabra|par|corrección/i);
+  });
+
+  it('importar combina: suma palabras sin duplicar y suma lo aprendido', () => {
+    const cur = { userWords: ['sats'], learned: { fixes: { 'que pazo': 'pasó' }, accepted: ['el pazo'] } };
+    const inc = { userWords: ['sats', 'nodo'], learned: { fixes: { 'la caza': 'casa' }, accepted: ['<s> echo'] } };
+    expect(mergeImport(cur, inc)).toEqual({
+      userWords: ['sats', 'nodo'],
+      learned: { fixes: { 'que pazo': 'pasó', 'la caza': 'casa' }, accepted: ['el pazo', '<s> echo'] },
+    });
+  });
+
+  it('si un par llega aceptado y estaba corregido (o al revés), gana lo importado sin dejarlo en los dos lados', () => {
+    const cur = { userWords: [], learned: { fixes: { 'que pazo': 'pasó' }, accepted: ['la caza'] } };
+    const inc = { userWords: [], learned: { fixes: { 'la caza': 'casa' }, accepted: ['que pazo'] } };
+    expect(mergeImport(cur, inc).learned).toEqual({ fixes: { 'la caza': 'casa' }, accepted: ['que pazo'] });
+  });
+});

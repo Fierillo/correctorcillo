@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Correctorcillo · Mi diccionario</title>
+<style>
+  :root { --fondo: #fff; --texto: #1b1b1b; --suave: #5f6368; --borde: #d0d4d9; --boton: #f1f3f4; --error: #b3261e; --ok: #1e7b34; --peligro: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #1e1f22; --texto: #e8eaed; --suave: #a8adb3; --borde: #3c4043; --boton: #2d2f33; --error: #f28b82; --ok: #81c995; --peligro: #f28b82; }
+  }
+  body { margin: 0; background: var(--fondo); color: var(--texto); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
+  h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; }
+  h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
+  .ayuda { color: var(--suave); margin: 0 0 .5rem; font-size: .9rem; }
+  .estado { min-height: 1.5em; color: var(--ok); margin: 0; }
+  .estado.error { color: var(--error); }
+  .fila { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .5rem 0; }
+  input[type=text], input[type=search] { font: inherit; color: inherit; background: transparent; border: 1px solid var(--borde); border-radius: 6px; padding: .35rem .6rem; }
+  #filtro { width: 100%; box-sizing: border-box; margin: .25rem 0 .5rem; }
+  button, .boton { font: inherit; color: inherit; background: var(--boton); border: 1px solid var(--borde); border-radius: 6px; padding: .3rem .8rem; cursor: pointer; }
+  .boton input { display: none; }
+  .peligro { color: var(--peligro); border-color: var(--peligro); }
+  ul { list-style: none; margin: 0; padding: 0; max-height: 22rem; overflow: auto; border: 1px solid var(--borde); border-radius: 6px; }
+  ul:empty::before { content: 'Nada por ahora.'; display: block; padding: .5rem .75rem; color: var(--suave); }
+  li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem .75rem; border-bottom: 1px solid var(--borde); }
+  li:last-child { border-bottom: 0; }
+  .borrar { padding: .1rem .6rem; font-size: .85rem; }
+</style>
+<body>
+<script src="options.js"></script>
