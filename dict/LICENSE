@@ -1,0 +1,14 @@
+Diccionario español (es_AR)
+===========================
+
+Los archivos es_AR.aff y es_AR.dic provienen del paquete myspell-es de Debian,
+que a su vez toma el diccionario del proyecto COES (Santiago Rodríguez y
+Jesús Carretero).
+
+Copyright (c) 1994, 1995, 1996, 1999, 2001, 2005, 2006, 2008, 2010
+Santiago Rodriguez and Jesus Carretero
+
+Licencia: GNU General Public License, versión 2 (GPL-2).
+El texto de la licencia está en https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+
+Se convirtieron a UTF-8 para Correctorcillo; no se alteró el contenido léxico.
