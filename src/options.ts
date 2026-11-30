@@ -1,15 +1,13 @@
 // Página de opciones: mis palabras y lo aprendido por contexto, con exportar e importar.
 import { emptyLearned, parseLearned, type Learned } from './learned';
 import {
-  describeFix, describePair, exportData, LEARNED_KEY, listWords, mergeImport, parseImport,
+  cleanWords, describeFix, describePair, exportData, LEARNED_KEY, listWords, mergeImport, parseImport,
   removeAccepted, removeFix, removeWord, WORDS_KEY,
 } from './prefs';
 import { openUserDict } from './userDict';
 
 export type Area = { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
 export type Deps = { confirm(msg: string): boolean; download(name: string, json: string): void };
-
-const cleanWords = (raw: unknown) => (Array.isArray(raw) ? raw.filter((w): w is string => typeof w === 'string') : []);
 
 export async function startOptions(doc: Document, area: Area, deps: Deps = browserDeps(doc)): Promise<void> {
   const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: Array<Node | string>) => {
@@ -76,6 +74,17 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
   const fixList = h('ul');
   const acceptedList = h('ul');
 
+  // Aprendido mientras escribís: solo conteos, con borrado por sección.
+  const typoCount = h('p', { id: 'typos', className: 'ayuda' });
+  const bigramCount = h('p', { id: 'bigramas', className: 'ayuda' });
+  const clearSection = (id: string, label: string, change: (l: Learned) => Learned) => {
+    const btn = h('button', { type: 'button', id, textContent: label });
+    btn.addEventListener('click', () => void saveLearned(change));
+    return btn;
+  };
+  const clearTypos = clearSection('borrar-typos', 'Borrar typos', (l) => ({ ...l, typos: {} }));
+  const clearBigrams = clearSection('borrar-bigramas', 'Borrar bigramas', (l) => ({ ...l, bigrams: {} }));
+
   // Archivo
   const exportBtn = h('button', { type: 'button', id: 'exportar', textContent: 'Exportar JSON' });
   exportBtn.addEventListener('click', () => {
@@ -99,7 +108,11 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
         await area.set({ [WORDS_KEY]: merged.userWords, [LEARNED_KEY]: merged.learned });
         ({ userWords: words, learned } = merged);
         render();
-        say(`Importado: ${inc.userWords.length} palabras, ${Object.keys(inc.learned.fixes).length} correcciones y ${inc.learned.accepted.length} pares aceptados.`);
+        say(
+          `Importado: ${inc.userWords.length} palabras, ${Object.keys(inc.learned.fixes).length} correcciones, ` +
+            `${inc.learned.accepted.length} pares aceptados, ${Object.keys(inc.learned.typos ?? {}).length} typos frecuentes ` +
+            `y ${Object.keys(inc.learned.bigrams ?? {}).length} bigramas locales.`,
+        );
       } catch (err) {
         say(`No se pudo importar: ${err instanceof Error ? err.message : String(err)}`, true);
       } finally {
@@ -130,6 +143,10 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
         section('correcciones', h('h3', { textContent: 'Correcciones' }), h('p', { className: 'ayuda', textContent: 'Se marcan siempre con tu corrección primero.' }), fixList),
         section('aceptados', h('h3', { textContent: 'No marcar acá' }), h('p', { className: 'ayuda', textContent: 'No se marcan después de esa palabra.' }), acceptedList),
       ),
+      section('uso', h('h2', { textContent: 'Aprendido mientras escribís' }),
+        h('div', { className: 'fila' }, typoCount, clearTypos),
+        h('div', { className: 'fila' }, bigramCount, clearBigrams),
+      ),
       section('archivo', h('h2', { textContent: 'Copia de seguridad' }),
         h('div', { className: 'fila' }, exportBtn, h('label', { className: 'boton' }, 'Importar JSON', importInput), clearBtn),
         h('p', { className: 'ayuda', textContent: 'Importar suma lo del archivo a lo que ya tenés; no reemplaza nada.' }),
@@ -144,6 +161,8 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     const fixes = Object.entries(learned.fixes).map(([k, c]) => [k, describeFix(k, c)] as const).sort((a, b) => a[1].localeCompare(b[1], 'es'));
     fixList.replaceChildren(...fixes.map(([k, text]) => item(text, () => void saveLearned((l) => removeFix(l, k)))));
     const accepted = [...learned.accepted].sort((a, b) => describePair(a).localeCompare(describePair(b), 'es'));
+    typoCount.textContent = `Typos frecuentes: ${Object.keys(learned.typos ?? {}).length}`;
+    bigramCount.textContent = `Bigramas locales: ${Object.keys(learned.bigrams ?? {}).length}`;
     acceptedList.replaceChildren(...accepted.map((k) => item(describePair(k), () => void saveLearned((l) => removeAccepted(l, k)))));
   }
   render();

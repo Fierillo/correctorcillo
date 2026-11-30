@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { decodeModel, encodeModel, MAX_MODEL_BYTES, readBytes, readModel } from '../src/bigram';
+import { decodeModel, encodeModel, MAX_MODEL_BYTES, readBytes, readModel, withLocal } from '../src/bigram';
 
 const uni = { que: 1000, pasó: 300, pazo: 2, con: 800 };
 const bi = new Map([['que pasó', 120], ['pasó con', 60], ['que pazo', 1]]);
@@ -35,6 +35,22 @@ describe('modelo de bigramas binario', () => {
     expect(m.pBi('que', 'pasó')).toBeGreaterThan(m.pBi('que', 'pazo'));
   });
 });
+
+describe('conteos locales sumados al modelo', () => {
+  it('un par raro o ausente sube su probabilidad al sumar conteos del usuario', () => {
+    const base = decodeModel(encodeModel(uni, bi, 50).buffer as ArrayBuffer);
+    const rare = base.pBi('que', 'pazo');
+    const common = base.pBi('que', 'pasó');
+    const local = withLocal(base, { 'que pazo': 80, 'que pasó': 1 });
+    expect(local.pBi('que', 'pazo')).toBeGreaterThan(rare);
+    expect(local.pBi('que', 'pazo')).toBeGreaterThan(base.pBi('que', 'pazo'));
+    // el par habitual del usuario se acerca o supera al que el modelo prefería
+    expect(local.pBi('que', 'pazo') / local.pBi('que', 'pasó')).toBeGreaterThan(rare / common);
+    // sin conteos locales, el modelo no cambia
+    expect(withLocal(base, {}).pBi('que', 'pazo')).toBe(rare);
+  });
+});
+
 
 describe('tope de lectura y validación del modelo binario', () => {
   it('el tope de descompresión es 32 MB', () => {

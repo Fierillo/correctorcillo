@@ -68,7 +68,7 @@ describe('background: lo que cambia la página de opciones llega al próximo che
   });
 
   it('lo aprendido que cambia en opciones también llega al chequeo siguiente', async () => {
-    const learned = { fixes: { 'que pazo': 'pasó' }, accepted: ['el pazo'] };
+    const learned = { fixes: { 'que pazo': 'pasó' }, accepted: ['el pazo'], typos: {}, bigrams: {} };
     await optionsWrite({ learned });
     await send({ type: 'check', text: 'hola' });
     expect(lastCheck().learned).toEqual(learned);
@@ -88,6 +88,79 @@ describe('background: lo que cambia la página de opciones llega al próximo che
       type: 'suggest',
       word: 'Fierilo',
       userWords: ['Fierillo'],
+      learned: expect.objectContaining({ typos: expect.any(Object), bigrams: expect.any(Object) }),
     });
+  });
+
+  it('el pedido de sugerencias también lleva lo aprendido (typos y bigramas)', async () => {
+    const learned = { fixes: {}, accepted: [], typos: { cmo: { 'cómo': 2 } }, bigrams: { 'hola mundo': 3 } };
+    await optionsWrite({ learned });
+    await send({ type: 'suggest', word: 'cmo' });
+    expect(toOffscreen.mock.calls.at(-1)![0]).toMatchObject({
+      target: 'offscreen',
+      type: 'suggest',
+      word: 'cmo',
+      learned,
+    });
+  });
+
+  it('al aprender una corrección de typo, suma el conteo en lo guardado', async () => {
+    await optionsWrite({ learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
+    await send({ type: 'learn', prev: '<s>', word: 'cmo', choice: 'cómo' });
+    await send({ type: 'learn', prev: 'que', word: 'cmo', choice: 'cómo' });
+    const stored = data.learned as { typos: Record<string, Record<string, number>> };
+    expect(stored.typos.cmo).toEqual({ 'cómo': 2 });
+  });
+
+  it('observe suma bigramas en cadena, sin pisar una escritura anterior', async () => {
+    await optionsWrite({ learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
+    const a = send({ type: 'observe', additions: { 'hola mundo': 1 } });
+    const b = send({ type: 'observe', additions: { 'hola mundo': 1, 'mundo cruel': 2 } });
+    await Promise.all([a, b]);
+    const stored = data.learned as { bigrams: Record<string, number> };
+    expect(stored.bigrams).toEqual({ 'hola mundo': 2, 'mundo cruel': 2 });
+  });
+
+  it('si storage.set falla, el chequeo y el aprendizaje siguientes siguen andando', async () => {
+    await optionsWrite({ learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
+    const realSet = fakeChrome.storage.local.set;
+    let failed = false;
+    fakeChrome.storage.local.set = async (items: Record<string, unknown>) => {
+      if (!failed && items.learned) {
+        failed = true;
+        throw new Error('quota');
+      }
+      return realSet(items);
+    };
+    await send({ type: 'learn', prev: '<s>', word: 'cmo', choice: 'cómo' });
+    await send({ type: 'check', text: 'hola' });
+    expect(lastCheck().learned).toBeDefined();
+    fakeChrome.storage.local.set = realSet;
+    await send({ type: 'learn', prev: '<s>', word: 'cmo', choice: 'cómo' });
+    const stored = data.learned as { typos?: Record<string, Record<string, number>> };
+    expect(stored.typos?.cmo?.['cómo']).toBeGreaterThanOrEqual(1);
+  });
+
+  it('una corrección de contexto no se guarda como typo; una ortográfica sí', async () => {
+    await optionsWrite({ learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
+    await send({ type: 'learn', prev: 'que', word: 'pazo', choice: 'pasó', kind: 'context' });
+    let stored = data.learned as { fixes?: object; typos?: object; bigrams?: object };
+    expect(stored.fixes).toEqual({ 'que pazo': 'pasó' });
+    expect(stored.typos).toEqual({});
+    await send({ type: 'learn', prev: '<s>', word: 'cmo', choice: 'cómo' });
+    stored = data.learned as typeof stored;
+    expect(stored.typos).toEqual({ cmo: { 'cómo': 1 } });
+  });
+
+  it('observe no acepta más pares que el tope por llamada', async () => {
+    await optionsWrite({ learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
+    const { MAX_ADDITIONS } = await import('../src/learned');
+    const additions: Record<string, number> = {};
+    for (let i = 0; i < MAX_ADDITIONS + 20; i++) {
+      additions[`hola ${'palabra' + [...String(i).padStart(3, '0')].map((d) => 'abcdefghij'[+d]).join('')}`] = 1;
+    }
+    await send({ type: 'observe', additions });
+    const stored = data.learned as { bigrams?: Record<string, number> };
+    expect(Object.keys(stored.bigrams ?? {})).toHaveLength(MAX_ADDITIONS);
   });
 });

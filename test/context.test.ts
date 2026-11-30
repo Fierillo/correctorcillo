@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { decodeModel, encodeModel } from '../src/bigram';
-import { findContext, prevWord, SENTENCE_START } from '../src/context';
+import { findContext, prevWord, SENTENCE_START, textPairs } from '../src/context';
 import { emptyLearned, type Learned } from '../src/learned';
 
 // Modelo de juguete: «que pasó con» frecuente; «el pazo gallego» poco, pero coherente.
@@ -57,5 +57,26 @@ describe('findContext', () => {
 
   it('ignora nombres propios en medio de la oración', () => {
     expect(run('y que Pazo con la')).toEqual([]);
+  });
+});
+
+describe('pares del texto y bigramas locales en contexto', () => {
+  it('arma los pares de palabras adyacentes, y salta las que son error ortográfico', () => {
+    expect(textPairs('Hola mundo cruel', new Set())).toEqual({ '<s> hola': 1, 'hola mundo': 1, 'mundo cruel': 1 });
+    expect(textPairs('Hola xyzz cruel', new Set([5]))).toEqual({ '<s> hola': 1 });
+    expect(textPairs('Hola mundo xyzz', new Set([11]))).toEqual({ '<s> hola': 1, 'hola mundo': 1 });
+  });
+
+  it('si el usuario usó varias veces un par raro, deja de marcarse como contexto', () => {
+    expect(run('y que pazo con la')).not.toEqual([]);
+    const learned: Learned = { ...emptyLearned(), bigrams: { 'que pazo': 200, 'pazo con': 200 } };
+    expect(run('y que pazo con la', learned)).toEqual([]);
+  });
+
+  it('el par habitual del usuario gana frente a una alternativa que el modelo base prefería', () => {
+    const learned: Learned = { ...emptyLearned(), bigrams: { 'que pazo': 200, 'pazo con': 200 } };
+    // sin aprendizaje, el modelo prefiere «pasó»; con los conteos locales, no se ofrece esa corrección
+    expect(run('y que pazo con la')[0].suggestions[0]).toBe('pasó');
+    expect(run('y que pazo con la', learned)).toEqual([]);
   });
 });

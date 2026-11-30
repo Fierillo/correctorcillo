@@ -22,11 +22,14 @@ const ports: Ports = {
   async addWord(word) {
     await ask({ type: 'addWord', word });
   },
-  async learn(prev, word, choice) {
-    await ask({ type: 'learn', prev, word, choice });
+  async learn(prev, word, choice, kind) {
+    await ask({ type: 'learn', prev, word, choice, kind });
   },
   async accept(prev, word) {
     await ask({ type: 'accept', prev, word });
+  },
+  async observe(additions) {
+    await ask({ type: 'observe', additions });
   },
 };
 

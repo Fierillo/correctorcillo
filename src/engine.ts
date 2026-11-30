@@ -4,19 +4,18 @@ import { findErrors, type Range } from './check';
 import { findComas, type Comas } from './comas';
 import { findContext } from './context';
 import { expandWords, fold } from './inflect';
-import { emptyLearned, type Learned } from './learned';
+import { emptyLearned, MAX_SUGGESTIONS, MAX_WORD, typoChoices, type Learned } from './learned';
 import type { Openers } from './openers';
 import { findOpeners } from './punct';
 import { spanishVariants } from './variants';
 import { isVoseo, voseoFix } from './voseo';
 
-export const MAX_SUGGESTIONS = 8;
-export const MAX_WORD = 64;
 export const MAX_CHECK_LEN = 50_000;
+export { MAX_SUGGESTIONS };
 
 export type SpellEngine = {
   check(text: string, userWords?: Iterable<string>, learned?: Learned): Range[];
-  suggest(word: string, userWords?: Iterable<string>): string[];
+  suggest(word: string, userWords?: Iterable<string>, learned?: Learned): string[];
   // El modelo de contexto llega después: hasta entonces solo hay errores comunes.
   setModel(model: Bigram): void;
   // El modelo de posición del ¿ y ¡ también llega después: hasta entonces van al inicio.
@@ -27,13 +26,12 @@ export type SpellEngine = {
 
 export type Request =
   | { type: 'check'; text: string; userWords?: string[]; learned?: Learned }
-  | { type: 'suggest'; word: string; userWords?: string[] };
+  | { type: 'suggest'; word: string; userWords?: string[]; learned?: Learned };
 
 export type Response =
   | { ok: true; type: 'check'; ranges: Range[] }
   | { ok: true; type: 'suggest'; suggestions: string[] }
   | { ok: false; error: string };
-
 
 // En palabras cortas solo cuenta la forma (tilde o mayúscula); en las largas, 1 o 2 ediciones.
 function closeLimit(len: number): number {
@@ -122,11 +120,12 @@ export function createEngine(aff: string, dic: string): SpellEngine {
     setComas(m) {
       comas = m;
     },
-    suggest(word, userWords = []) {
+    suggest(word, userWords = [], learned = emptyLearned()) {
       // Variantes y nspell también explotan con una palabra enorme; el tope vale para todo el pedido.
       if (fold(word).length > MAX_WORD) return [];
       const fix = voseoFix(word.toLowerCase(), known);
       const all = [
+        ...typoChoices(learned, word),
         ...nearUserWords(word, userWords),
         ...(fix ? [fix] : []),
         ...spanishVariants(word, dict.correct),
@@ -142,7 +141,7 @@ export function handleRequest(engine: SpellEngine, req: Request): Response {
     return { ok: true, type: 'check', ranges: engine.check(req.text, req.userWords, req.learned) };
   }
   if (req.type === 'suggest') {
-    return { ok: true, type: 'suggest', suggestions: engine.suggest(req.word, req.userWords) };
+    return { ok: true, type: 'suggest', suggestions: engine.suggest(req.word, req.userWords, req.learned) };
   }
   return { ok: false, error: 'unknown' };
 }

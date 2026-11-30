@@ -13,14 +13,14 @@ const area = (initial: Record<string, unknown>): Area & { data: Record<string, u
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const texts = (sel: string) => [...document.querySelectorAll(`${sel} li .texto`)].map((e) => e.textContent);
 const status = () => document.querySelector('[role="status"]')!.textContent;
-const learned = { fixes: { 'que pazo': 'pasó', '<s> ola': 'hola' }, accepted: ['el pazo'] };
+const learned = { fixes: { 'que pazo': 'pasó', '<s> ola': 'hola' }, accepted: ['el pazo'], typos: {}, bigrams: {} };
 
 let store: ReturnType<typeof area>;
 let deps: { confirm: Mock<(msg: string) => boolean>; download: Mock<(name: string, json: string) => void> };
 beforeEach(async () => {
   document.body.innerHTML = '';
   store = area({ userWords: ['sats', 'Árbol', 'bitcoin'], learned });
-  deps = { confirm: vi.fn((_: string) => true), download: vi.fn((_n: string, _j: string) => {}) };
+  deps = { confirm: vi.fn(() => true), download: vi.fn(() => {}) };
   await startOptions(document, store, deps);
 });
 
@@ -50,7 +50,7 @@ describe('página de opciones', () => {
     await tick();
     document.querySelector<HTMLButtonElement>('#aceptados button')!.click();
     await tick();
-    expect(store.data.learned).toEqual({ fixes: { '<s> ola': 'hola' }, accepted: [] });
+    expect(store.data.learned).toEqual({ fixes: { '<s> ola': 'hola' }, accepted: [], typos: {}, bigrams: {} });
     expect(texts('#correcciones')).toEqual(['inicio de oración ola → hola']);
     expect(texts('#aceptados')).toEqual([]);
   });
@@ -99,7 +99,7 @@ describe('página de opciones', () => {
     document.querySelector<HTMLButtonElement>('#exportar')!.click();
     const [name, json] = deps.download.mock.calls[0];
     expect(name).toMatch(/\.json$/);
-    expect(JSON.parse(json)).toEqual({ version: 1, userWords: ['Árbol', 'bitcoin', 'sats'], learned });
+    expect(JSON.parse(json)).toEqual({ version: 2, userWords: ['Árbol', 'bitcoin', 'sats'], learned });
   });
 
   it('borrar todo pide confirmación; si cancelás no toca nada', async () => {
@@ -110,7 +110,49 @@ describe('página de opciones', () => {
     document.querySelector<HTMLButtonElement>('#borrar-todo')!.click();
     await tick();
     expect(deps.confirm).toHaveBeenCalledTimes(2);
-    expect(store.data).toEqual({ userWords: [], learned: { fixes: {}, accepted: [] } });
+    expect(store.data).toEqual({ userWords: [], learned: { fixes: {}, accepted: [], typos: {}, bigrams: {} } });
     expect(texts('#palabras')).toEqual([]);
+  });
+
+  it('importar un archivo viejo no rompe; uno nuevo suma typo y bigramas', async () => {
+    await importFile(JSON.stringify({ version: 1, userWords: [], learned: { fixes: {}, accepted: [] } }));
+    expect(status()).toMatch(/importad/i);
+    await importFile(JSON.stringify({
+      version: 1,
+      userWords: [],
+      learned: { fixes: {}, accepted: [], typos: { cmo: { 'cómo': 2 } }, bigrams: { 'hola mundo': 3 } },
+    }));
+    const l = store.data.learned as { typos: Record<string, Record<string, number>>; bigrams: Record<string, number> };
+    expect(l.typos).toEqual({ cmo: { 'cómo': 2 } });
+    expect(l.bigrams).toEqual({ 'hola mundo': 3 });
+  });
+
+  it('muestra cuántos typo y bigramas hay y permite borrarlos por sección', async () => {
+    document.body.innerHTML = '';
+    store = area({
+      userWords: [],
+      learned: { fixes: {}, accepted: [], typos: { cmo: { 'cómo': 2 }, tenes: { tenés: 1 } }, bigrams: { 'hola mundo': 3 } },
+    });
+    await startOptions(document, store, deps);
+    expect(document.querySelector('#typos')!.textContent).toMatch(/2/);
+    expect(document.querySelector('#bigramas')!.textContent).toMatch(/1/);
+    document.querySelector<HTMLButtonElement>('#borrar-typos')!.click();
+    await tick();
+    expect((store.data.learned as { typos: object; bigrams: object }).typos).toEqual({});
+    expect((store.data.learned as { typos: object; bigrams: object }).bigrams).toEqual({ 'hola mundo': 3 });
+    expect(document.querySelector('#typos')!.textContent).toMatch(/0/);
+    document.querySelector<HTMLButtonElement>('#borrar-bigramas')!.click();
+    await tick();
+    expect((store.data.learned as { typos: object; bigrams: object }).bigrams).toEqual({});
+  });
+
+  it('el mensaje de importación menciona typo y bigramas', async () => {
+    await importFile(JSON.stringify({
+      version: 2,
+      userWords: [],
+      learned: { fixes: {}, accepted: [], typos: { cmo: { 'cómo': 2 } }, bigrams: { 'hola mundo': 3 } },
+    }));
+    expect(status()).toMatch(/typo/i);
+    expect(status()).toMatch(/bigrama/i);
   });
 });

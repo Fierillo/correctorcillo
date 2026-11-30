@@ -90,7 +90,34 @@ export function decodeModel(buf: ArrayBuffer): Bigram {
     // P(b|a) = (C(a b) + μ·P(b)) / (C(a) + μ)
     pBi: (a, b) => (pair(a, b) + mu * pUni(b)) / (count(a) + mu),
   };
+  stats.set(model, { pair, count, total, mu, V });
   return model;
+}
+
+type Stats = { pair(a: string, b: string): number; count(w: string): number; total: number; mu: number; V: number };
+const stats = new WeakMap<Bigram, Stats>();
+
+// Suma conteos locales al bigrama, al unigrama de cada lado y al total, con la misma fórmula de backoff.
+export function withLocal(model: Bigram, local?: Record<string, number>): Bigram {
+  const s = stats.get(model);
+  if (!s || !local) return model;
+  const uniPrev: Record<string, number> = Object.create(null);
+  const uniWord: Record<string, number> = Object.create(null);
+  let extraTotal = 0;
+  for (const [k, c] of Object.entries(local)) {
+    if (!Number.isSafeInteger(c) || c <= 0) continue;
+    const [a, b, extra] = k.split(' ');
+    if (extra !== undefined || !a || !b) continue;
+    uniPrev[a] = (uniPrev[a] ?? 0) + c;
+    uniWord[b] = (uniWord[b] ?? 0) + c;
+    extraTotal += c;
+  }
+  if (!extraTotal) return model;
+  const pUni = (w: string) => (s.count(w) + (uniWord[w] ?? 0) + 0.5) / (s.total + extraTotal + 0.5 * s.V);
+  return {
+    has: (w) => model.has(w),
+    pBi: (a, b) => (s.pair(a, b) + (local[`${a} ${b}`] ?? 0) + s.mu * pUni(b)) / (s.count(a) + (uniPrev[a] ?? 0) + s.mu),
+  };
 }
 
 export async function readModel(body: ReadableStream<Uint8Array>): Promise<Bigram> {

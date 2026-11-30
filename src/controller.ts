@@ -1,5 +1,6 @@
 import type { Range } from './check';
-import { prevWord } from './context';
+import { prevWord, textPairs } from './context';
+import { deltaCounts, peakCounts } from './learned';
 import { editableHost, readField } from './field';
 import { closeMenu, errorAt, openMenu } from './menu';
 import { createPainter, type Painter } from './paint';
@@ -12,8 +13,11 @@ export type Ports = {
   suggest(word: string): Promise<string[]>;
   addWord(word: string): Promise<void>;
   // Aprendizaje por par (palabra anterior, palabra); opcional para no exigirlo en cada puerto.
-  learn?(prev: string, word: string, choice: string): Promise<void>;
+  // kind 'context' = corrección de contexto (no se cuenta como error de tipeo).
+  learn?(prev: string, word: string, choice: string, kind?: 'context'): Promise<void>;
   accept?(prev: string, word: string): Promise<void>;
+  // Delta de bigramas locales (solo pares nuevos respecto al último texto de este campo).
+  observe?(additions: Record<string, number>): Promise<void>;
 };
 
 export function startCorrector(doc: Document, ports: Ports, painter: Painter = createPainter(doc)): { stop(): void } {
@@ -23,6 +27,22 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
   let observer: MutationObserver | null = null;
   let seq = 0;
   let scheduler: ReturnType<typeof createScheduler>;
+  // Máximo visto por par en cada campo: borrar y reescribir no vuelve a sumar.
+  const seenPairs = new WeakMap<Element, Record<string, number>>();
+  // Solo se aprende de campos donde el usuario escribió de verdad (no de un simple foco).
+  const edited = new WeakSet<Element>();
+
+  // Palabras marcadas (ortografía o contexto) no cuentan como pares buenos; los signos no son palabras.
+  const markedStarts = (found: Range[]) => new Set(found.filter((r) => r.kind !== 'punct' && r.kind !== 'coma').map((r) => r.start));
+
+  const observeField = (el: Element, text: string, found: Range[]) => {
+    if (!ports.observe || !text || !edited.has(el)) return;
+    const after = textPairs(text, markedStarts(found));
+    const seen = seenPairs.get(el) ?? {};
+    const added = deltaCounts(seen, after);
+    seenPairs.set(el, peakCounts(seen, after));
+    if (Object.keys(added).length) void ports.observe(added);
+  };
 
   const leave = () => {
     scheduler.cancel();
@@ -52,6 +72,7 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
       ranges = found;
       lastText = text;
       painter.paint(el, found);
+      observeField(el, text, found);
     } catch (err) {
       console.warn('[correctorcillo] revisión fallida', err);
     }
@@ -117,6 +138,7 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
 
   const onInput = (ev: Event) => {
     if (!inHost(ev.target)) return;
+    edited.add(host!);
     closeMenu();
     refresh();
     scheduler.touch();
@@ -168,7 +190,10 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
           suggestions: [...new Set([...known, ...more])],
           onSuggest: (word) => {
             if (host !== el) return;
-            if (replaceInField(el, err.start, err.word, word, err.at) && !sign) void ports.learn?.(prev, err.word, word);
+            if (replaceInField(el, err.start, err.word, word, err.at) && !sign) {
+              if (err.kind === 'context') void ports.learn?.(prev, err.word, word, 'context');
+              else void ports.learn?.(prev, err.word, word);
+            }
             scheduler.touch();
           },
           onAdd: () => {

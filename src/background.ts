@@ -1,11 +1,8 @@
-import { acceptPair, learnFix, parseLearned, type Learned } from './learned';
-import { LEARNED_KEY, WORDS_KEY } from './prefs';
+import { acceptPair, addBigrams, isMap, learnFix, learnTypo, parseLearned, type Learned } from './learned';
+import { cleanWords, LEARNED_KEY, WORDS_KEY } from './prefs';
 import { openUserDict, type Storage } from './userDict';
 
 const OFFSCREEN = 'offscreen.html';
-
-
-const cleanWords = (raw: unknown) => (Array.isArray(raw) ? raw.filter((w): w is string => typeof w === 'string') : []);
 
 const storage: Storage = {
   async load() {
@@ -21,27 +18,32 @@ let userWords: Promise<string[]> = storage.load();
 
 // Cambios hechos en otro lado (la página de opciones): el aviso ya trae el valor nuevo,
 // así el chequeo siguiente lo usa sin esperar una relectura.
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !changes[WORDS_KEY]) return;
-  userWords = Promise.resolve(cleanWords(changes[WORDS_KEY].newValue));
-  dict = openUserDict(storage);
-});
-
 const readLearned = async () => parseLearned((await chrome.storage.local.get(LEARNED_KEY))[LEARNED_KEY]);
 let learned: Promise<Learned> = readLearned();
 
 // En cadena, para que dos aprendizajes seguidos no se pisen.
+// Si guardar falla, se avisa y se sigue con lo anterior: la cadena nunca queda rechazada.
 function updateLearned(change: (l: Learned) => Learned): Promise<Learned> {
   learned = learned.then(async (l) => {
     const next = change(l);
-    await chrome.storage.local.set({ [LEARNED_KEY]: next });
-    return next;
+    try {
+      await chrome.storage.local.set({ [LEARNED_KEY]: next });
+      return next;
+    } catch (err) {
+      console.warn('[correctorcillo] no se pudo guardar lo aprendido', err);
+      return l;
+    }
   });
   return learned;
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes[LEARNED_KEY]) learned = Promise.resolve(parseLearned(changes[LEARNED_KEY].newValue));
+  if (area !== 'local') return;
+  if (changes[WORDS_KEY]) {
+    userWords = Promise.resolve(cleanWords(changes[WORDS_KEY].newValue));
+    dict = openUserDict(storage);
+  }
+  if (changes[LEARNED_KEY]) learned = Promise.resolve(parseLearned(changes[LEARNED_KEY].newValue));
 });
 
 async function ensureOffscreen(): Promise<void> {
@@ -93,6 +95,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           type: 'suggest',
           word: msg.word,
           userWords: await userWords,
+          learned: await learned,
         }),
       );
     })();
@@ -100,7 +103,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   const { prev, word, choice } = msg;
   if (msg.type === 'learn' && typeof prev === 'string' && typeof word === 'string' && typeof choice === 'string') {
-    void updateLearned((l) => learnFix(l, prev, word, choice)).then(() => sendResponse({ ok: true }));
+    void updateLearned((l) => {
+      const fixed = learnFix(l, prev, word, choice);
+      return msg.kind === 'context' ? fixed : learnTypo(fixed, word, choice);
+    }).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'observe' && isMap(msg.additions)) {
+    const additions = msg.additions as Record<string, number>;
+    void updateLearned((l) => addBigrams(l, additions)).then(() => sendResponse({ ok: true }));
     return true;
   }
   if (msg.type === 'accept' && typeof prev === 'string' && typeof word === 'string') {

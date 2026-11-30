@@ -298,7 +298,6 @@ describe('replaceInField', () => {
     expect(replaceInField(ta, 0, 'Cmo', 'cómo')).toBe(true);
     expect(exec).toHaveBeenCalledWith('insertText', false, 'Cómo');
   });
-
   it('con at no reemplaza: deja el cursor en at e inserta el signo (textarea)', () => {
     const ta = document.createElement('textarea');
     ta.value = 'Hola. Cómo estás?';
@@ -313,6 +312,7 @@ describe('replaceInField', () => {
     expect(exec).toHaveBeenCalledWith('insertText', false, '¿');
     expect(ta.value).toBe('Hola. ¿Cómo estás?');
   });
+
   it('con at en un contenteditable inserta con la selección colapsada en at', () => {
     document.body.innerHTML = '<div id="ed" contenteditable="true">Hola. <b>Cómo</b> estás?</div>';
     const ed = document.getElementById('ed')!;
@@ -378,7 +378,7 @@ describe('contexto y aprendizaje desde el menú', () => {
     const items = await openAt(ta, 8);
     items.find((b) => b.textContent === 'pasó')!.click();
     expect(ta.value).toBe('y que pasó con');
-    expect(p.learn).toHaveBeenCalledWith('que', 'pazo', 'pasó');
+    expect(p.learn).toHaveBeenCalledWith('que', 'pazo', 'pasó', 'context');
     c.stop();
   });
 
@@ -399,13 +399,6 @@ describe('contexto y aprendizaje desde el menú', () => {
     expect(p.accept).toHaveBeenCalledWith('que', 'pazo');
     expect(p.addWord).not.toHaveBeenCalled();
     expect(p.check).toHaveBeenCalled();
-    c.stop();
-  });
-
-  it('un error común con sugerencia aprendida la muestra primero, antes que las del corrector', async () => {
-    const { ta, c } = await setup('la cmo', [{ word: 'cmo', start: 3, end: 6, suggestions: ['como'] }]);
-    const items = await openAt(ta, 4);
-    expect(items.map((b) => b.textContent)).toEqual(['Agregar al diccionario', 'como', 'cómo']);
     c.stop();
   });
 
@@ -441,5 +434,143 @@ describe('contexto y aprendizaje desde el menú', () => {
     expect(s2.p.suggest).not.toHaveBeenCalled();
     expect(s2.p.learn).not.toHaveBeenCalled();
     s2.c.stop();
+  });
+
+  it('un error común con sugerencia aprendida la muestra primero, antes que las del corrector', async () => {
+    const { ta, c } = await setup('la cmo', [{ word: 'cmo', start: 3, end: 6, suggestions: ['como'] }]);
+    const items = await openAt(ta, 4);
+    expect(items.map((b) => b.textContent)).toEqual(['Agregar al diccionario', 'como', 'cómo']);
+    c.stop();
+  });
+});
+
+describe('aprendizaje de typos y bigramas desde el campo', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const setup = async (text: string, ranges: Range[]) => {
+    const ta = document.createElement('textarea');
+    document.body.append(ta);
+    const p = { ...ports(ranges), learn: vi.fn(async () => {}), observe: vi.fn(async (_pairs: Record<string, number>) => {}) };
+    const c = startCorrector(document, p, painted());
+    ta.focus();
+    ta.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    ta.value = text;
+    ta.selectionStart = ta.selectionEnd = text.length;
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    document.execCommand = vi.fn((cmd: string, _ui?: boolean, value?: string) => {
+      if (cmd !== 'insertText' || typeof value !== 'string') return false;
+      const s = ta.selectionStart ?? 0;
+      ta.value = ta.value.slice(0, s) + value + ta.value.slice(ta.selectionEnd ?? 0);
+      return true;
+    });
+    return { ta, p, c };
+  };
+
+  it('al elegir una sugerencia de ortografía, aprende el typo (palabra → elegida)', async () => {
+    const { ta, p, c } = await setup('cmo estás', [{ word: 'cmo', start: 0, end: 3 }]);
+    ta.selectionStart = ta.selectionEnd = 1;
+    ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')];
+    items.find((b) => b.textContent === 'cómo')!.click();
+    expect(p.learn).toHaveBeenCalledWith('<s>', 'cmo', 'cómo');
+    c.stop();
+  });
+
+  it('tras una revisión estable, registra solo los pares de palabras sin error ortográfico', async () => {
+    const { p, c } = await setup('hola xyzz cruel', [{ word: 'xyzz', start: 5, end: 9 }]);
+    expect(p.observe).toHaveBeenCalledTimes(1);
+    expect(p.observe).toHaveBeenCalledWith({ '<s> hola': 1 });
+    c.stop();
+  });
+
+  it('no infla conteos: al tipear otra palabra solo suma los pares nuevos, y el mismo texto no se recuenta', async () => {
+    const ranges: Range[] = [];
+    const { ta, p, c } = await setup('hola mundo', ranges);
+    expect(p.observe).toHaveBeenCalledTimes(1);
+    expect(p.observe).toHaveBeenCalledWith({ '<s> hola': 1, 'hola mundo': 1 });
+    p.observe.mockClear();
+    p.check.mockResolvedValue([]);
+    ta.value = 'hola mundo cruel';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.observe).toHaveBeenCalledTimes(1);
+    expect(p.observe).toHaveBeenCalledWith({ 'mundo cruel': 1 });
+    p.observe.mockClear();
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.observe).not.toHaveBeenCalled();
+    c.stop();
+  });
+
+  it('al solo enfocar un campo con texto, no observa bigramas', async () => {
+    const ta = document.createElement('textarea');
+    ta.value = 'hola mundo';
+    document.body.append(ta);
+    const p = { ...ports([]), observe: vi.fn(async (_pairs: Record<string, number>) => {}) };
+    const c = startCorrector(document, p, painted());
+    ta.focus();
+    ta.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.check).toHaveBeenCalled();
+    expect(p.observe).not.toHaveBeenCalled();
+    c.stop();
+  });
+
+  it('borrar y volver a escribir el mismo par no vuelve a sumar bigramas', async () => {
+    const { ta, p, c } = await setup('hola mundo', []);
+    expect(p.observe).toHaveBeenCalledWith({ '<s> hola': 1, 'hola mundo': 1 });
+    p.observe.mockClear();
+    p.check.mockResolvedValue([]);
+    ta.value = 'hola';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    p.observe.mockClear();
+    ta.value = 'hola mundo';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(p.observe).not.toHaveBeenCalled();
+    c.stop();
+  });
+
+  it('no registra bigramas de un par marcado como error de contexto', async () => {
+    const { p, c } = await setup('y que pazo con', [{ word: 'pazo', start: 6, end: 10, kind: 'context', suggestions: ['pasó'] }]);
+    expect(p.observe).toHaveBeenCalledTimes(1);
+    const added = p.observe.mock.calls[0][0] as Record<string, number>;
+    expect(added).not.toHaveProperty('que pazo');
+    expect(added).not.toHaveProperty('pazo con');
+    c.stop();
+  });
+
+  it('al elegir una sugerencia de contexto, avisa que es de contexto y no un typo', async () => {
+    const ta = document.createElement('textarea');
+    document.body.append(ta);
+    const ctx = { word: 'pazo', start: 6, end: 10, kind: 'context' as const, suggestions: ['pasó', 'paso'] };
+    const p = { ...ports([ctx]), learn: vi.fn(async () => {}), observe: vi.fn(async (_pairs: Record<string, number>) => {}) };
+    const c = startCorrector(document, p, painted());
+    ta.focus();
+    ta.value = 'y que pazo con';
+    ta.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    document.execCommand = vi.fn((cmd: string, _ui?: boolean, value?: string) => {
+      if (cmd !== 'insertText' || typeof value !== 'string') return false;
+      const s = ta.selectionStart ?? 0;
+      ta.value = ta.value.slice(0, s) + value + ta.value.slice(ta.selectionEnd ?? 0);
+      return true;
+    });
+    ta.selectionStart = ta.selectionEnd = 8;
+    ta.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    await vi.advanceTimersByTimeAsync(0);
+    [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')].find((b) => b.textContent === 'pasó')!.click();
+    expect(p.learn).toHaveBeenCalledWith('que', 'pazo', 'pasó', 'context');
+    c.stop();
   });
 });

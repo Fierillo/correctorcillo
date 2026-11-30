@@ -35,4 +35,19 @@ describe('isEligible', () => {
     expect(isEligible(el('<textarea spellcheck="false"></textarea>'))).toBe(false);
     expect(isEligible(el('<div contenteditable="true" spellcheck="false"></div>'))).toBe(false);
   });
+
+  it('ignora campos ocultos (hidden o aria-hidden)', () => {
+    expect(isEligible(el('<textarea hidden></textarea>'))).toBe(false);
+    expect(isEligible(el('<textarea aria-hidden="true"></textarea>'))).toBe(false);
+    expect(isEligible(el('<div hidden><textarea></textarea></div>').querySelector('textarea')!)).toBe(false);
+    expect(isEligible(el('<div aria-hidden="true"><div contenteditable="true"></div></div>').firstElementChild!)).toBe(false);
+    expect(isEligible(el('<textarea aria-hidden="false"></textarea>'))).toBe(true);
+  });
+
+  it('ignora autocomplete sensible (contraseña, código, tarjeta)', () => {
+    for (const ac of ['current-password', 'new-password', 'one-time-code', 'cc-number', 'cc-csc', 'cc-exp', 'cc-name']) {
+      expect(isEligible(el(`<input type="text" autocomplete="${ac}">`)), ac).toBe(false);
+    }
+    expect(isEligible(el('<input type="text" autocomplete="username">'))).toBe(true);
+  });
 });
