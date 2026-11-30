@@ -6,6 +6,7 @@ import { createEngine, handleRequest, MAX_CHECK_LEN, type SpellEngine } from '..
 import type { Learned } from '../src/learned';
 import { parseOpeners } from '../src/openers';
 import { gunzipSync } from 'node:zlib';
+import { parseComas } from '../src/comas';
 
 const aff = readFileSync(join(import.meta.dirname, '../dict/es_AR.aff'), 'utf8');
 const dic = readFileSync(join(import.meta.dirname, '../dict/es_AR.dic'), 'utf8');
@@ -114,6 +115,17 @@ describe('motor con es_AR real', () => {
     expect(engine.check(huge)).toEqual([]);
     expect(handleRequest(engine, { type: 'check', text: huge })).toEqual({ ok: true, type: 'check', ranges: [] });
     expect(performance.now() - t0).toBeLessThan(50);
+  });
+
+  it('las comas solo se revisan cuando llega su modelo, y conviven en orden con lo demás', () => {
+    const e = createEngine(aff, dic);
+    const text = 'Fui a la tienda pero cmo no había.';
+    expect(e.check(text)).toEqual([{ word: 'cmo', start: 21, end: 24 }]);
+    e.setComas(parseComas('tau\t0.9\nlow\t0.01\n0\t50\t1000\n2 pero\t95\t100\n5 tienda pero\t19\t20'));
+    expect(e.check(text)).toEqual([
+      { word: ' ', start: 15, end: 16, kind: 'coma', suggestions: [', '] },
+      { word: 'cmo', start: 21, end: 24 },
+    ]);
   });
 });
 

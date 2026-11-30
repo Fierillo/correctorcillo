@@ -151,8 +151,8 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
     const el = host;
     const prev = prevWord(readField(el).text, err.start);
     const known = err.suggestions ?? [];
-    // Un signo de apertura no es una corrección de palabra: ni se piden sugerencias ni hay par que aprender.
-    const sign = err.kind === 'punct';
+    // Un signo (¿, ¡ o coma) no es una corrección de palabra: ni se piden sugerencias ni hay par que aprender.
+    const sign = err.kind === 'punct' || err.kind === 'coma';
     // Las de contexto y puntuación ya vienen calculadas; a las comunes se suman las del corrector.
     const asked = err.kind === 'context' || sign ? Promise.resolve([] as string[]) : ports.suggest(err.word);
     void asked

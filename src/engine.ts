@@ -1,6 +1,7 @@
 import nspell from 'nspell';
 import type { Bigram } from './bigram';
 import { findErrors, type Range } from './check';
+import { findComas, type Comas } from './comas';
 import { findContext } from './context';
 import { expandWords } from './inflect';
 import { emptyLearned, type Learned } from './learned';
@@ -19,6 +20,8 @@ export type SpellEngine = {
   setModel(model: Bigram): void;
   // El modelo de posición del ¿ y ¡ también llega después: hasta entonces van al inicio.
   setOpeners(model: Openers): void;
+  // Y el de comas: hasta que llega no se marca ninguna (silencio, no adivinar).
+  setComas(model: Comas): void;
 };
 
 export type Request =
@@ -36,6 +39,7 @@ export function createEngine(aff: string, dic: string): SpellEngine {
   const dict = { correct: (w: string) => known(w) || isVoseo(w, known) };
   let model: Bigram | null = null;
   let openers: Openers | undefined;
+  let comas: Comas | undefined;
   return {
     check(text, userWords = [], learned = emptyLearned()) {
       if (text.length > MAX_CHECK_LEN) return [];
@@ -48,13 +52,16 @@ export function createEngine(aff: string, dic: string): SpellEngine {
         at.delete(r.start);
         return c ? { ...r, suggestions: c.suggestions } : r;
       });
-      return [...merged, ...at.values(), ...findOpeners(text, openers)].sort((a, b) => a.start - b.start);
+      return [...merged, ...at.values(), ...findOpeners(text, openers), ...findComas(text, comas)].sort((a, b) => a.start - b.start);
     },
     setModel(m) {
       model = m;
     },
     setOpeners(m) {
       openers = m;
+    },
+    setComas(m) {
+      comas = m;
     },
     suggest(word) {
       const fix = voseoFix(word.toLowerCase(), known);

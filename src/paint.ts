@@ -21,8 +21,8 @@ const STYLE = `::highlight(correctorcillo){text-decoration:underline wavy red}
 ::highlight(correctorcillo-contexto){text-decoration:underline dotted 2px #f59e0b}
 .correctorcillo-ctx{color:transparent;text-decoration:underline dotted 2px #f59e0b;text-decoration-color:#f59e0b}`;
 
-// Subrayado suave: palabra fuera de contexto o ¿/¡ faltante (avisos, no errores de ortografía).
-const isContext = (r: Range) => r.kind === 'context' || r.kind === 'punct';
+// Subrayado suave: palabra fuera de contexto, ¿/¡ faltante o coma (avisos, no errores de ortografía).
+const isContext = (r: Range) => r.kind === 'context' || r.kind === 'punct' || r.kind === 'coma';
 
 const COPY_STYLES = [
   'boxSizing',

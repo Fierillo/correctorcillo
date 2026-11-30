@@ -143,3 +143,31 @@ describe('menú de un ¿ o ¡ faltante', () => {
     expect(open('!', '¡').items.map((b) => b.textContent)).toEqual(['Abrir la exclamación con «¡»']);
   });
 });
+
+describe('menú de una coma faltante o sobrante', () => {
+  const open = (word: string, fix: string) => {
+    const onSuggest = vi.fn();
+    const onAdd = vi.fn();
+    openMenu({
+      event: new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      error: { word, start: 15, end: 15 + word.length, kind: 'coma', suggestions: [fix] },
+      suggestions: [fix],
+      onSuggest,
+      onAdd,
+    });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')];
+    return { items, onSuggest, onAdd };
+  };
+
+  it('ofrece solo agregarla, sin diccionario ni «No marcar acá»', () => {
+    const { items, onSuggest, onAdd } = open(' ', ', ');
+    expect(items.map((b) => b.textContent)).toEqual(['Agregar coma']);
+    items[0].click();
+    expect(onSuggest).toHaveBeenCalledWith(', ');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('la sobrante ofrece solo quitarla', () => {
+    expect(open(', ', ' ').items.map((b) => b.textContent)).toEqual(['Quitar coma']);
+  });
+});

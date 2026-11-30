@@ -76,11 +76,12 @@ export function openMenu(opts: MenuOpts): boolean {
   el.addEventListener('mousedown', (e) => e.preventDefault());
 
   // Primero, para que no quede cortado abajo de la pantalla.
-  // Un signo de apertura no se agrega al diccionario ni se acepta: solo se ofrece insertarlo.
+  // Un signo (¿, ¡ o coma) no se agrega al diccionario ni se acepta: solo se ofrece corregirlo.
   const openerLabel = (s: string) => `Abrir la ${s === '¿' ? 'pregunta' : 'exclamación'} con «${s}»`;
+  const comaLabel = (s: string) => (s.includes(',') ? 'Agregar coma' : 'Quitar coma');
   const kind = opts.error.kind;
-  const label = kind === 'punct' ? openerLabel : (s: string) => s;
-  if (kind !== 'punct') addBtn(kind === 'context' ? 'No marcar acá' : 'Agregar al diccionario', () => opts.onAdd());
+  const label = kind === 'punct' ? openerLabel : kind === 'coma' ? comaLabel : (s: string) => s;
+  if (kind !== 'punct' && kind !== 'coma') addBtn(kind === 'context' ? 'No marcar acá' : 'Agregar al diccionario', () => opts.onAdd());
   for (const s of opts.suggestions) addBtn(label(s), () => opts.onSuggest(s));
   doc.body.append(el);
 

@@ -3,12 +3,13 @@ import { tokenize } from './tokenize';
 export type Dictionary = { correct(word: string): boolean };
 // kind ausente = error ortográfico común ('spell'); 'context' = palabra válida fuera de contexto.
 // 'punct' = falta el ¿ o ¡ de apertura: el tramo marcado es el signo de cierre y at es dónde va el de apertura.
+// 'coma' = falta o sobra una coma: el tramo marcado es lo que hay entre las dos palabras y la sugerencia lo reemplaza.
 // suggestions: opciones ya calculadas que van primero (las de contexto y las aprendidas).
 export type Range = {
   word: string;
   start: number;
   end: number;
-  kind?: 'spell' | 'context' | 'punct';
+  kind?: 'spell' | 'context' | 'punct' | 'coma';
   suggestions?: string[];
   at?: number;
 };

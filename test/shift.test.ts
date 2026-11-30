@@ -19,3 +19,18 @@ describe('shiftRanges con un ¿ faltante (tramo desde at hasta el cierre)', () =
     expect(shiftRanges(prev + ' Bien', prev + ' Bien.', [punct])).toEqual([punct]);
   });
 });
+
+describe('shiftRanges con una coma faltante o sobrante (tramo entre dos palabras)', () => {
+  const prev = 'Fui a la tienda pero no.';
+  const missing: Range = { word: ' ', start: 15, end: 16, kind: 'coma', suggestions: [', '] };
+
+  it('una edición antes lo corre; una después lo deja igual', () => {
+    expect(shiftRanges(prev, 'Ya. ' + prev, [missing])).toEqual([{ ...missing, start: 19, end: 20 }]);
+    expect(shiftRanges(prev, 'Fui a la tienda pero no hay.', [missing])).toEqual([missing]);
+  });
+
+  it('escribir la coma (o tocar el hueco) lo descarta hasta la próxima revisión', () => {
+    expect(shiftRanges(prev, 'Fui a la tienda, pero no.', [missing])).toEqual([]);
+    expect(shiftRanges(prev, 'Fui a la tiendapero no.', [missing])).toEqual([]);
+  });
+});

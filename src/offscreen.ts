@@ -1,5 +1,6 @@
 import { readBytes, readModel } from './bigram';
 import { createEngine, handleRequest, type Request, type SpellEngine } from './engine';
+import { parseComas } from './comas';
 import { parseOpeners } from './openers';
 
 async function load(): Promise<SpellEngine> {
@@ -37,6 +38,15 @@ void ready
     engine.setOpeners(parseOpeners(new TextDecoder().decode(await readBytes(r.body))));
   })
   .catch((err: unknown) => console.warn('[correctorcillo] sin modelo de aperturas', err));
+
+// El modelo de comas: hasta que carga no se marca ninguna coma (silencio, no adivinar).
+void ready
+  .then(async (engine) => {
+    const r = await fetch(chrome.runtime.getURL('model/comas.tsv.gz'));
+    if (!r.ok || !r.body) throw new Error(`no se pudo leer el modelo de comas (${r.status})`);
+    engine.setComas(parseComas(new TextDecoder().decode(await readBytes(r.body))));
+  })
+  .catch((err: unknown) => console.warn('[correctorcillo] sin modelo de comas', err));
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return;

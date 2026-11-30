@@ -131,3 +131,19 @@ describe('¿ o ¡ faltante: se subraya el signo de cierre con el estilo suave', 
     expect(mirror.textContent).toBe('Cómo estas?');
   });
 });
+
+describe('coma faltante o sobrante: se subraya el tramo entre palabras con el estilo suave', () => {
+  it('en el espejo del textarea el hueco (o la coma) lleva la clase suave, sin pisar las palabras vecinas', () => {
+    const ta = document.createElement('textarea');
+    ta.value = 'Fui a la tienda pero el, perro';
+    document.body.append(ta);
+    paintErrors(ta, [
+      { word: ' ', start: 15, end: 16, kind: 'coma', suggestions: [', '] },
+      { word: ', ', start: 23, end: 25, kind: 'coma', suggestions: [' '] },
+    ]);
+    const mirror = document.querySelector('.correctorcillo-mirror')!;
+    expect([...mirror.querySelectorAll('.correctorcillo-ctx')].map((e) => e.textContent)).toEqual([' ', ', ']);
+    expect(mirror.querySelectorAll('.correctorcillo-err')).toHaveLength(0);
+    expect(mirror.textContent).toBe('Fui a la tienda pero el, perro');
+  });
+});

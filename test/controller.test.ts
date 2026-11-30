@@ -420,4 +420,26 @@ describe('contexto y aprendizaje desde el menú', () => {
     expect(p.learn).not.toHaveBeenCalled();
     c.stop();
   });
+
+  it('una coma faltante o sobrante se corrige reemplazando el tramo entre palabras, sin pedir sugerencias ni aprender', async () => {
+    const missing: Range = { word: ' ', start: 15, end: 16, kind: 'coma', suggestions: [', '] };
+    const { ta, p, c } = await setup('Fui a la tienda pero no.', [missing]);
+    const items = await openAt(ta, 16);
+    expect(items.map((b) => b.textContent)).toEqual(['Agregar coma']);
+    items[0].click();
+    expect(ta.value).toBe('Fui a la tienda, pero no.');
+    expect(p.suggest).not.toHaveBeenCalled();
+    expect(p.learn).not.toHaveBeenCalled();
+    c.stop();
+
+    const extra: Range = { word: ', ', start: 2, end: 4, kind: 'coma', suggestions: [' '] };
+    const s2 = await setup('El, perro come.', [extra]);
+    const items2 = await openAt(s2.ta, 3);
+    expect(items2.map((b) => b.textContent)).toEqual(['Quitar coma']);
+    items2[0].click();
+    expect(s2.ta.value).toBe('El perro come.');
+    expect(s2.p.suggest).not.toHaveBeenCalled();
+    expect(s2.p.learn).not.toHaveBeenCalled();
+    s2.c.stop();
+  });
 });
