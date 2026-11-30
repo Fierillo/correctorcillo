@@ -2,8 +2,16 @@ import { tokenize } from './tokenize';
 
 export type Dictionary = { correct(word: string): boolean };
 // kind ausente = error ortográfico común ('spell'); 'context' = palabra válida fuera de contexto.
+// 'punct' = falta el ¿ o ¡ de apertura: el tramo marcado es el signo de cierre y at es dónde va el de apertura.
 // suggestions: opciones ya calculadas que van primero (las de contexto y las aprendidas).
-export type Range = { word: string; start: number; end: number; kind?: 'spell' | 'context'; suggestions?: string[] };
+export type Range = {
+  word: string;
+  start: number;
+  end: number;
+  kind?: 'spell' | 'context' | 'punct';
+  suggestions?: string[];
+  at?: number;
+};
 
 export function findErrors(text: string, dict: Dictionary, userWords: ReadonlySet<string>): Range[] {
   const known = (w: string) => userWords.has(w) || dict.correct(w);

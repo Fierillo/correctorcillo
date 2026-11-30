@@ -1,5 +1,6 @@
-import { readModel } from './bigram';
+import { readBytes, readModel } from './bigram';
 import { createEngine, handleRequest, type Request, type SpellEngine } from './engine';
+import { parseOpeners } from './openers';
 
 async function load(): Promise<SpellEngine> {
   const [aff, dic] = await Promise.all([
@@ -27,6 +28,15 @@ void ready
     console.info(`[correctorcillo] modelo de contexto listo en ${Math.round(performance.now() - t)} ms`);
   })
   .catch((err: unknown) => console.warn('[correctorcillo] sin revisión de contexto', err));
+
+// El modelo de posición del ¿ y ¡: chico, pero aparte; sin él los signos se ofrecen al inicio.
+void ready
+  .then(async (engine) => {
+    const r = await fetch(chrome.runtime.getURL('model/aperturas.tsv.gz'));
+    if (!r.ok || !r.body) throw new Error(`no se pudo leer el modelo de aperturas (${r.status})`);
+    engine.setOpeners(parseOpeners(new TextDecoder().decode(await readBytes(r.body))));
+  })
+  .catch((err: unknown) => console.warn('[correctorcillo] sin modelo de aperturas', err));
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return;

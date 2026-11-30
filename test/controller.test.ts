@@ -298,6 +298,36 @@ describe('replaceInField', () => {
     expect(replaceInField(ta, 0, 'Cmo', 'cómo')).toBe(true);
     expect(exec).toHaveBeenCalledWith('insertText', false, 'Cómo');
   });
+
+  it('con at no reemplaza: deja el cursor en at e inserta el signo (textarea)', () => {
+    const ta = document.createElement('textarea');
+    ta.value = 'Hola. Cómo estás?';
+    document.body.append(ta);
+    const exec = vi.fn((cmd: string, _ui?: boolean, value?: string) => {
+      if (cmd !== 'insertText' || typeof value !== 'string') return false;
+      ta.value = ta.value.slice(0, ta.selectionStart ?? 0) + value + ta.value.slice(ta.selectionEnd ?? 0);
+      return true;
+    });
+    document.execCommand = exec;
+    expect(replaceInField(ta, 16, '?', '¿', 6)).toBe(true);
+    expect(exec).toHaveBeenCalledWith('insertText', false, '¿');
+    expect(ta.value).toBe('Hola. ¿Cómo estás?');
+  });
+  it('con at en un contenteditable inserta con la selección colapsada en at', () => {
+    document.body.innerHTML = '<div id="ed" contenteditable="true">Hola. <b>Cómo</b> estás?</div>';
+    const ed = document.getElementById('ed')!;
+    let at: [Node | null, number] = [null, -1];
+    const exec = vi.fn((cmd: string, _ui?: boolean, value?: string) => {
+      const sel = document.getSelection()!;
+      if (cmd !== 'insertText' || value !== '¿' || !sel.isCollapsed) return false;
+      at = [sel.anchorNode, sel.anchorOffset];
+      return true;
+    });
+    document.execCommand = exec;
+    expect(replaceInField(ed, 16, '?', '¿', 6)).toBe(true);
+    const [node, offset] = at;
+    expect(node!.textContent!.slice(offset)).toMatch(/^Cómo|^$/);
+  });
 });
 
 describe('contexto y aprendizaje desde el menú', () => {
@@ -376,6 +406,18 @@ describe('contexto y aprendizaje desde el menú', () => {
     const { ta, c } = await setup('la cmo', [{ word: 'cmo', start: 3, end: 6, suggestions: ['como'] }]);
     const items = await openAt(ta, 4);
     expect(items.map((b) => b.textContent)).toEqual(['Agregar al diccionario', 'como', 'cómo']);
+    c.stop();
+  });
+
+  it('un ¿ faltante ofrece insertarlo al inicio de la oración, sin pedir sugerencias ni aprender', async () => {
+    const punct: Range = { word: '?', start: 16, end: 17, kind: 'punct', suggestions: ['¿'], at: 6 };
+    const { ta, p, c } = await setup('Hola. Cómo estás?', [punct]);
+    const items = await openAt(ta, 17);
+    expect(items.map((b) => b.textContent)).toEqual(['Abrir la pregunta con «¿»']);
+    expect(p.suggest).not.toHaveBeenCalled();
+    items[0].click();
+    expect(ta.value).toBe('Hola. ¿Cómo estás?');
+    expect(p.learn).not.toHaveBeenCalled();
     c.stop();
   });
 });

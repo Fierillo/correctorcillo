@@ -115,3 +115,31 @@ describe('menú de un error de contexto', () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('menú de un ¿ o ¡ faltante', () => {
+  const open = (mark: string, opener: string) => {
+    const onSuggest = vi.fn();
+    const onAdd = vi.fn();
+    openMenu({
+      event: new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      error: { word: mark, start: 10, end: 11, kind: 'punct', suggestions: [opener], at: 0 },
+      suggestions: [opener],
+      onSuggest,
+      onAdd,
+    });
+    const items = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')];
+    return { items, onSuggest, onAdd };
+  };
+
+  it('ofrece solo insertar el signo, dicho en claro, sin diccionario ni «No marcar acá»', () => {
+    const { items, onSuggest, onAdd } = open('?', '¿');
+    expect(items.map((b) => b.textContent)).toEqual(['Abrir la pregunta con «¿»']);
+    items[0].click();
+    expect(onSuggest).toHaveBeenCalledWith('¿');
+    expect(onAdd).not.toHaveBeenCalled();
+  });
+
+  it('para el ! habla de exclamación', () => {
+    expect(open('!', '¡').items.map((b) => b.textContent)).toEqual(['Abrir la exclamación con «¡»']);
+  });
+});

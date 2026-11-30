@@ -15,4 +15,9 @@ describe('applySuggestion', () => {
     expect(applySuggestion('Cmo va', 0, 'Cmo', 'cómo')?.text).toBe('Cómo va');
     expect(applySuggestion('CMO va', 0, 'CMO', 'cómo')?.text).toBe('CÓMO va');
   });
+
+  it('con at inserta la sugerencia ahí, tal cual, si el signo marcado sigue en su lugar', () => {
+    expect(applySuggestion('Hola. Cómo estás?', 16, '?', '¿', 6)).toEqual({ text: 'Hola. ¿Cómo estás?', caret: 7 });
+    expect(applySuggestion('Hola. Cómo estás.', 16, '?', '¿', 6)).toBeNull();
+  });
 });

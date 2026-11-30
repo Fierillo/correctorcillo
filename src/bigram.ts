@@ -6,6 +6,8 @@
 export type Bigram = { has(w: string): boolean; pBi(a: string, b: string): number };
 
 const MAGIC = 0x31424343; // 'CCB1'
+export const MAX_MODEL_BYTES = 32 * 1024 * 1024;
+const DAMAGED = 'modelo de contexto: archivo dañado';
 
 export function encodeModel(uni: Record<string, number>, bi: Map<string, number>, mu = 50): Uint8Array {
   const words = Object.keys(uni).sort((x, y) => uni[y] - uni[x]);
@@ -44,18 +46,33 @@ export function encodeModel(uni: Record<string, number>, bi: Map<string, number>
 }
 
 export function decodeModel(buf: ArrayBuffer): Bigram {
+  if (buf.byteLength < 24) throw new Error(DAMAGED);
   const [magic, V, B, textLen, total, mu] = new Uint32Array(buf, 0, 6);
   if (magic !== MAGIC) throw new Error('modelo de contexto: formato desconocido');
+  if (mu === 0) throw new Error(DAMAGED);
+  const tables = 2 * V + 1 + 2 * B;
+  if (tables > (buf.byteLength - 24 - textLen) / 4) throw new Error(DAMAGED);
+  const textOffset = 24 + 4 * tables;
+  if (textOffset + textLen > buf.byteLength) throw new Error(DAMAGED);
   const uni = new Uint32Array(buf, 24, V);
   const starts = new Uint32Array(buf, 24 + 4 * V, V + 1);
   const cols = new Uint32Array(buf, 24 + 4 * (2 * V + 1), B);
   const counts = new Uint32Array(buf, 24 + 4 * (2 * V + 1 + B), B);
-  const text = new TextDecoder().decode(new Uint8Array(buf, 24 + 4 * (2 * V + 1 + 2 * B), textLen));
+  const text = new TextDecoder().decode(new Uint8Array(buf, textOffset, textLen));
+  const words = text.length ? text.split('\n') : [];
+  if (words.length !== V) throw new Error(DAMAGED);
+  if (starts[0] !== 0 || starts[V] !== B) throw new Error(DAMAGED);
+  for (let i = 1; i <= V; i++) {
+    if (starts[i] < starts[i - 1] || starts[i] > B) throw new Error(DAMAGED);
+  }
+  for (let i = 0; i < B; i++) {
+    if (cols[i] >= V) throw new Error(DAMAGED);
+  }
   const id = new Map<string, number>();
-  text.split('\n').forEach((w, i) => id.set(w, i));
+  words.forEach((w, i) => id.set(w, i));
 
   const count = (w: string) => { const i = id.get(w); return i === undefined ? 0 : uni[i]; };
-  const pUni = (w: string) => (count(w) + 0.5) / (total + 0.5 * V);
+  const pUni = (w: string) => (V === 0 ? 0 : (count(w) + 0.5) / (total + 0.5 * V));
   const pair = (a: string, b: string) => {
     const ia = id.get(a), ib = id.get(b);
     if (ia === undefined || ib === undefined) return 0;
@@ -68,18 +85,54 @@ export function decodeModel(buf: ArrayBuffer): Bigram {
     }
     return 0;
   };
-  return {
+  const model: Bigram = {
     has: (w) => id.has(w),
     // P(b|a) = (C(a b) + μ·P(b)) / (C(a) + μ)
     pBi: (a, b) => (pair(a, b) + mu * pUni(b)) / (count(a) + mu),
   };
+  return model;
+}
+
+export async function readModel(body: ReadableStream<Uint8Array>): Promise<Bigram> {
+  return decodeModel(await readBytes(body));
+}
+
+async function readLimited(stream: ReadableStream<Uint8Array>, max: number): Promise<ArrayBuffer> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > max) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error('modelo demasiado grande');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ya cancelado o liberado */
+    }
+  }
+  const out = new Uint8Array(size);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.byteLength;
+  }
+  return out.buffer;
 }
 
 // Acepta el gzip tal cual o ya descomprimido (según cómo lo sirva el navegador).
-export async function readModel(body: ReadableStream<Uint8Array>): Promise<Bigram> {
-  const buf = await new Response(body).arrayBuffer();
-  const head = new Uint8Array(buf, 0, 2);
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return decodeModel(buf);
+export async function readBytes(body: ReadableStream<Uint8Array>, max = MAX_MODEL_BYTES): Promise<ArrayBuffer> {
+  const buf = await readLimited(body, max);
+  const head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (head.length < 2 || head[0] !== 0x1f || head[1] !== 0x8b) return buf;
   const raw = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip') as unknown as ReadableWritablePair<Uint8Array, Uint8Array>);
-  return decodeModel(await new Response(raw).arrayBuffer());
+  return readLimited(raw, max);
 }

@@ -4,16 +4,21 @@ import { findErrors, type Range } from './check';
 import { findContext } from './context';
 import { expandWords } from './inflect';
 import { emptyLearned, type Learned } from './learned';
+import type { Openers } from './openers';
+import { findOpeners } from './punct';
 import { spanishVariants } from './variants';
 import { isVoseo, voseoFix } from './voseo';
 
 export const MAX_SUGGESTIONS = 8;
+export const MAX_CHECK_LEN = 50_000;
 
 export type SpellEngine = {
   check(text: string, userWords?: Iterable<string>, learned?: Learned): Range[];
   suggest(word: string): string[];
   // El modelo de contexto llega después: hasta entonces solo hay errores comunes.
   setModel(model: Bigram): void;
+  // El modelo de posición del ¿ y ¡ también llega después: hasta entonces van al inicio.
+  setOpeners(model: Openers): void;
 };
 
 export type Request =
@@ -30,8 +35,10 @@ export function createEngine(aff: string, dic: string): SpellEngine {
   const known = (w: string) => spell.correct(w);
   const dict = { correct: (w: string) => known(w) || isVoseo(w, known) };
   let model: Bigram | null = null;
+  let openers: Openers | undefined;
   return {
     check(text, userWords = [], learned = emptyLearned()) {
+      if (text.length > MAX_CHECK_LEN) return [];
       const spell = findErrors(text, dict, expandWords(userWords));
       const context = findContext(text, { model, known: dict.correct, learned });
       const at = new Map(context.map((c) => [c.start, c]));
@@ -41,10 +48,13 @@ export function createEngine(aff: string, dic: string): SpellEngine {
         at.delete(r.start);
         return c ? { ...r, suggestions: c.suggestions } : r;
       });
-      return [...merged, ...at.values()].sort((a, b) => a.start - b.start);
+      return [...merged, ...at.values(), ...findOpeners(text, openers)].sort((a, b) => a.start - b.start);
     },
     setModel(m) {
       model = m;
+    },
+    setOpeners(m) {
+      openers = m;
     },
     suggest(word) {
       const fix = voseoFix(word.toLowerCase(), known);

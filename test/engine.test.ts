@@ -2,8 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readModel } from '../src/bigram';
-import { createEngine, handleRequest, type SpellEngine } from '../src/engine';
+import { createEngine, handleRequest, MAX_CHECK_LEN, type SpellEngine } from '../src/engine';
 import type { Learned } from '../src/learned';
+import { parseOpeners } from '../src/openers';
+import { gunzipSync } from 'node:zlib';
 
 const aff = readFileSync(join(import.meta.dirname, '../dict/es_AR.aff'), 'utf8');
 const dic = readFileSync(join(import.meta.dirname, '../dict/es_AR.dic'), 'utf8');
@@ -88,6 +90,30 @@ describe('motor con es_AR real', () => {
       ok: false,
       error: 'unknown',
     });
+  });
+
+  it('check suma la capa de oración: el ¿ faltante convive con los errores de palabra, en orden', () => {
+    expect(engine.check('Hola. Cmo estás?')).toEqual([
+      { word: 'Cmo', start: 6, end: 9 },
+      { word: '?', start: 15, end: 16, kind: 'punct', suggestions: ['¿'], at: 6 },
+    ]);
+  });
+  it('con el modelo de aperturas cargado, el ¿ va donde el modelo prefiere', () => {
+    const e = createEngine(aff, dic);
+    e.setOpeners(parseOpeners(gunzipSync(readFileSync(join(import.meta.dirname, '../model/aperturas.tsv.gz'))).toString()));
+    expect(e.check('Hola, cómo estás?')).toEqual([{ word: '?', start: 16, end: 17, kind: 'punct', suggestions: ['¿'], at: 6 }]);
+  });
+  it('un texto de más de 50.000 caracteres no se revisa: devuelve [] rápido', () => {
+    expect(MAX_CHECK_LEN).toBe(50_000);
+    const ok = 'cmo' + ' '.repeat(MAX_CHECK_LEN - 3);
+    expect(ok.length).toBe(MAX_CHECK_LEN);
+    expect(engine.check(ok).map((r) => r.word)).toEqual(['cmo']);
+    const huge = 'cmo ' + 'x'.repeat(MAX_CHECK_LEN);
+    expect(huge.length).toBeGreaterThan(MAX_CHECK_LEN);
+    const t0 = performance.now();
+    expect(engine.check(huge)).toEqual([]);
+    expect(handleRequest(engine, { type: 'check', text: huge })).toEqual({ ok: true, type: 'check', ranges: [] });
+    expect(performance.now() - t0).toBeLessThan(50);
   });
 });
 

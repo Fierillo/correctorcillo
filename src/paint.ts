@@ -21,7 +21,8 @@ const STYLE = `::highlight(correctorcillo){text-decoration:underline wavy red}
 ::highlight(correctorcillo-contexto){text-decoration:underline dotted 2px #f59e0b}
 .correctorcillo-ctx{color:transparent;text-decoration:underline dotted 2px #f59e0b;text-decoration-color:#f59e0b}`;
 
-const isContext = (r: Range) => r.kind === 'context';
+// Subrayado suave: palabra fuera de contexto o ¿/¡ faltante (avisos, no errores de ortografía).
+const isContext = (r: Range) => r.kind === 'context' || r.kind === 'punct';
 
 const COPY_STYLES = [
   'boxSizing',
@@ -60,7 +61,7 @@ const COPY_STYLES = [
 type Mirror = { wrap: HTMLElement; inner: HTMLElement; cleanup: () => void };
 const mirrors = new WeakMap<Element, Mirror>();
 
-export function createPainter(doc: Document): Painter {
+export function createPainter(_doc: Document): Painter {
   return {
     paint(host, ranges) {
       paintErrors(host, ranges);

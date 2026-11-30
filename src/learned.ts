@@ -5,6 +5,9 @@ export type Learned = { fixes: Record<string, string>; accepted: string[] };
 export const emptyLearned = (): Learned => ({ fixes: {}, accepted: [] });
 export const pairKey = (prev: string, word: string) => `${prev.toLowerCase()} ${word.toLowerCase()}`;
 
+export const SENTENCE_START = '<s>';
+export const SENTENCE_END = '</s>';
+
 export function learnFix(l: Learned, prev: string, word: string, choice: string): Learned {
   if (word.toLowerCase() === choice.toLowerCase()) return l;
   const key = pairKey(prev, word);

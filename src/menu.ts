@@ -76,8 +76,12 @@ export function openMenu(opts: MenuOpts): boolean {
   el.addEventListener('mousedown', (e) => e.preventDefault());
 
   // Primero, para que no quede cortado abajo de la pantalla.
-  addBtn(opts.error.kind === 'context' ? 'No marcar acá' : 'Agregar al diccionario', () => opts.onAdd());
-  for (const s of opts.suggestions) addBtn(s, () => opts.onSuggest(s));
+  // Un signo de apertura no se agrega al diccionario ni se acepta: solo se ofrece insertarlo.
+  const openerLabel = (s: string) => `Abrir la ${s === '¿' ? 'pregunta' : 'exclamación'} con «${s}»`;
+  const kind = opts.error.kind;
+  const label = kind === 'punct' ? openerLabel : (s: string) => s;
+  if (kind !== 'punct') addBtn(kind === 'context' ? 'No marcar acá' : 'Agregar al diccionario', () => opts.onAdd());
+  for (const s of opts.suggestions) addBtn(label(s), () => opts.onSuggest(s));
   doc.body.append(el);
 
   const onKey = (e: Event) => {

@@ -104,3 +104,30 @@ describe('errores de contexto: subrayado propio, más suave', () => {
     expect(mirror.textContent).toBe('y que pazo con la batlla');
   });
 });
+
+describe('¿ o ¡ faltante: se subraya el signo de cierre con el estilo suave', () => {
+  const punct = { word: '?', start: 10, end: 11, kind: 'punct' as const, suggestions: ['¿'], at: 0 };
+  const spell = { word: 'estas', start: 5, end: 10 };
+
+  it('en contenteditable va al highlight de contexto, no al de errores comunes', () => {
+    const highlights = new Map<string, { ranges: globalThis.Range[] }>();
+    class FakeHighlight { ranges: globalThis.Range[]; constructor(...r: globalThis.Range[]) { this.ranges = r; } }
+    vi.stubGlobal('Highlight', FakeHighlight);
+    Object.defineProperty(window, 'CSS', { configurable: true, value: { highlights } });
+    document.body.innerHTML = `<div id="h" contenteditable="true">Cómo estas?</div>`;
+    paintErrors(document.getElementById('h')!, [spell, punct]);
+    expect(highlights.get('correctorcillo')?.ranges.map(String)).toEqual(['estas']);
+    expect(highlights.get('correctorcillo-contexto')?.ranges.map(String)).toEqual(['?']);
+    vi.unstubAllGlobals();
+  });
+
+  it('en el espejo del textarea el signo lleva la clase suave y el texto queda intacto', () => {
+    const ta = document.createElement('textarea');
+    ta.value = 'Cómo estas?';
+    document.body.append(ta);
+    paintErrors(ta, [spell, punct]);
+    const mirror = document.querySelector('.correctorcillo-mirror')!;
+    expect([...mirror.querySelectorAll('.correctorcillo-ctx')].map((e) => e.textContent)).toEqual(['?']);
+    expect(mirror.textContent).toBe('Cómo estas?');
+  });
+});

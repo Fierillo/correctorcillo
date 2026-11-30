@@ -151,8 +151,10 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
     const el = host;
     const prev = prevWord(readField(el).text, err.start);
     const known = err.suggestions ?? [];
-    // Las de contexto ya vienen calculadas; a las comunes se suman las del corrector.
-    const asked = err.kind === 'context' ? Promise.resolve([] as string[]) : ports.suggest(err.word);
+    // Un signo de apertura no es una corrección de palabra: ni se piden sugerencias ni hay par que aprender.
+    const sign = err.kind === 'punct';
+    // Las de contexto y puntuación ya vienen calculadas; a las comunes se suman las del corrector.
+    const asked = err.kind === 'context' || sign ? Promise.resolve([] as string[]) : ports.suggest(err.word);
     void asked
       .catch((e) => {
         console.warn('[correctorcillo] sugerencias fallidas', e);
@@ -166,7 +168,7 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
           suggestions: [...new Set([...known, ...more])],
           onSuggest: (word) => {
             if (host !== el) return;
-            if (replaceInField(el, err.start, err.word, word)) void ports.learn?.(prev, err.word, word);
+            if (replaceInField(el, err.start, err.word, word, err.at) && !sign) void ports.learn?.(prev, err.word, word);
             scheduler.touch();
           },
           onAdd: () => {

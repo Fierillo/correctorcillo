@@ -1,7 +1,10 @@
 export type Replacement = { text: string; caret: number };
 
-export function applySuggestion(text: string, start: number, expected: string, suggestion: string): Replacement | null {
+// Con at, en vez de reemplazar lo marcado se inserta la sugerencia en at (el ¿ o ¡ que falta);
+// lo marcado solo confirma que el texto no cambió.
+export function applySuggestion(text: string, start: number, expected: string, suggestion: string, at?: number): Replacement | null {
   if (text.slice(start, start + expected.length) !== expected) return null;
+  if (at !== undefined) return { text: text.slice(0, at) + suggestion + text.slice(at), caret: at + suggestion.length };
   const word = matchCase(expected, suggestion);
   return { text: text.slice(0, start) + word + text.slice(start + expected.length), caret: start + word.length };
 }

@@ -1,3 +1,4 @@
+import { WORD } from './tokenize';
 export type Storage = { load(): Promise<string[]>; save(words: string[]): Promise<void> };
 export type UserDict = {
   add(word: string): Promise<boolean>;
@@ -6,7 +7,7 @@ export type UserDict = {
 };
 
 // Una palabra: solo letras (con tildes y diacríticos), sin espacios ni números.
-export const VALID = /^[\p{L}\p{M}]+$/u;
+export const VALID = WORD;
 
 export async function openUserDict(storage: Storage): Promise<UserDict> {
   const set = new Set(await storage.load());
