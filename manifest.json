@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Correctorcillo",
-  "version": "0.4.0",
+  "version": "0.8.0",
   "description": "Corrector ortográfico en español, local y sin red. Subraya mientras escribís y no modifica tu texto salvo que elijas una sugerencia.",
   "permissions": ["storage", "offscreen"],
   "action": {
