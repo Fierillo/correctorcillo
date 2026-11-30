@@ -1,7 +1,7 @@
 // Diccionario propio inteligente: de una palabra guardada se aceptan su plural y su género.
 // Solo eso (nada de diminutivos ni derivados), para no aceptar cualquier cosa.
 const ACUTE: Record<string, string> = { a: 'á', e: 'é', i: 'í', o: 'ó', u: 'ú' };
-const PLAIN: Record<string, string> = { á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u' };
+const PLAIN: Record<string, string> = { á: 'a', é: 'e', í: 'i', ó: 'o', ú: 'u', ü: 'u' };
 const GROUPS = /[aeiouáéíóúü]+/gi;
 const ACCENT = /[áéíóú]/;
 // Plural en -es; como el diccionario propio suele tener préstamos (bitcoin, token),
@@ -9,6 +9,11 @@ const ACCENT = /[áéíóú]/;
 const ES_OR_S = /[lnrdj]$/;
 
 const strip = (s: string) => s.replace(/[áéíóú]/g, (c) => PLAIN[c]);
+
+// Minúsculas y tildes/diéresis unificadas (NFC); la ñ sigue distinta de la n.
+export function fold(s: string): string {
+  return s.normalize('NFC').toLowerCase().replace(/[áéíóúü]/g, (c) => PLAIN[c]!);
+}
 const groups = (w: string) => [...w.matchAll(GROUPS)];
 
 // Tilde sobre el grupo vocálico n-ésimo desde el final (0 = último), en la vocal fuerte si la hay.
@@ -34,7 +39,7 @@ function plurals(w: string): string[] {
     return g.length === 1 && /[aeiou]s$/.test(w) ? [w + 'es'] : [];
   }
   // examen → exámenes, joven → jóvenes: la llana en -en pasa a esdrújula
-  if (/en$/.test(w) && g.length >= 2 && !ACCENT.test(w)) return [accentGroup(w, 1) + 'es', w + 's'];
+  if (w.endsWith('en') && g.length >= 2 && !ACCENT.test(w)) return [accentGroup(w, 1) + 'es', w + 's'];
   if (ES_OR_S.test(w)) return [w + 'es', w + 's'];
   return [w + (last === 'y' ? 'es' : 's')];
 }

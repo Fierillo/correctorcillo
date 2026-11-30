@@ -79,4 +79,15 @@ describe('background: lo que cambia la página de opciones llega al próximo che
     onClicked[0]();
     expect(openOptionsPage).toHaveBeenCalled();
   });
+
+  it('el pedido de sugerencias también lleva las palabras del diccionario propio', async () => {
+    await optionsWrite({ userWords: ['Fierillo'] });
+    await send({ type: 'suggest', word: 'Fierilo' });
+    expect(toOffscreen.mock.calls.at(-1)![0]).toEqual({
+      target: 'offscreen',
+      type: 'suggest',
+      word: 'Fierilo',
+      userWords: ['Fierillo'],
+    });
+  });
 });

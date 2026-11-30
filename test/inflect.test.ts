@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expandWords, inflections } from '../src/inflect';
+import { expandWords, fold, inflections } from '../src/inflect';
 
 const forms = (w: string) => [...inflections(w)].sort();
 const accepts = (w: string, ...ok: string[]) => expect(inflections(w)).toEqual(expect.arrayContaining(ok));
@@ -104,5 +104,14 @@ describe('expandWords', () => {
     const set = expandWords(['pelotudo', 'Codiguillo']);
     for (const w of ['pelotudo', 'pelotudos', 'pelotuda', 'pelotudas', 'Codiguillo', 'Codiguillos']) expect(set.has(w)).toBe(true);
     expect(set.has('codiguillos')).toBe(false);
+  });
+});
+
+describe('fold', () => {
+  it('unifica NFD y NFC, pasa a minúsculas y no confunde ñ con n', () => {
+    expect(fold('Fierille\u0301')).toBe(fold('Fierillé'));
+    expect(fold('Fierillé')).toBe('fierille');
+    expect(fold('Ñandú')).toBe('ñandu');
+    expect(fold('ÑOÑO')).not.toBe(fold('NONO'));
   });
 });

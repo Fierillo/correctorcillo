@@ -92,6 +92,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           target: 'offscreen',
           type: 'suggest',
           word: msg.word,
+          userWords: await userWords,
         }),
       );
     })();

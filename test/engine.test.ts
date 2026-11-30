@@ -198,4 +198,77 @@ describe('diccionario propio inteligente', () => {
   it('agregar el plural acepta el singular; lo derivado raro sigue marcado', () => {
     expect(marked('pelotudo pelotudez pelotudoss', ['pelotudos'])).toEqual(['pelotudez', 'pelotudoss']);
   });
+
+  it('sugiere de inmediato una palabra agregada, y va antes que las del diccionario base', () => {
+    const s = engine.suggest('Fierilo', ['Fierillo']);
+    expect(s[0]).toBe('Fierillo');
+    expect(s.filter((w) => w === 'Fierillo')).toHaveLength(1);
+  });
+  it('también sugiere el plural y el género cerca de lo escrito, con la mayúscula guardada', () => {
+    expect(engine.suggest('Fierilos', ['Fierillo'])).toContain('Fierillos');
+    expect(engine.suggest('Fierila', ['Fierillo'])).toContain('Fierilla');
+    expect(engine.suggest('fierilo', ['Fierillo'])[0]).toBe('Fierillo');
+    expect(engine.suggest('FIERILO', ['Fierillo'])[0]).toBe('Fierillo');
+  });
+  it('una palabra lejana del diccionario propio no entra en las sugerencias', () => {
+    const s = engine.suggest('Fierilo', ['Fierillo', 'Bitcoinxyz']);
+    expect(s).toContain('Fierillo');
+    expect(s).not.toContain('Bitcoinxyz');
+  });
+  it('sin tilde sugiere la forma guardada; no se pasa de 8 ni se repite', () => {
+    expect(engine.suggest('fierille', ['Fierillé'])[0]).toBe('Fierillé');
+    const many = [
+      'Fierillo',
+      'Fieriilo',
+      'Fearilo',
+      'Fiarilo',
+      'Pierilo',
+      'Fyerilo',
+      'Gierilo',
+      'Fieril',
+      'Xierilo',
+      'Fieriloo',
+    ];
+    const s = engine.suggest('Fierilo', many);
+    expect(s[0]).toBe('Fierillo');
+    expect(s.length).toBeLessThanOrEqual(8);
+    expect(new Set(s).size).toBe(s.length);
+  });
+  it('una palabra vacía o de una o dos letras no arrastra palabras largas del diccionario propio', () => {
+    expect(engine.suggest('', ['Fierillo'])).not.toContain('Fierillo');
+    expect(engine.suggest('F', ['Fierillo'])).not.toContain('Fierillo');
+    expect(engine.suggest('Fi', ['Fierillo'])).not.toContain('Fierillo');
+    expect(engine.suggest('fe', ['fé'])[0]).toBe('fé');
+  });
+  it('handleRequest de suggest pasa las palabras del diccionario propio', () => {
+    const res = handleRequest(engine, { type: 'suggest', word: 'Fierilo', userWords: ['Fierillo'] });
+    expect(res).toMatchObject({ ok: true, type: 'suggest' });
+    if (!res.ok || res.type !== 'suggest') throw new Error('respuesta inesperada');
+    expect(res.suggestions[0]).toBe('Fierillo');
+    const without = handleRequest(engine, { type: 'suggest', word: 'Fierilo' });
+    if (!without.ok || without.type !== 'suggest') throw new Error('respuesta inesperada');
+    expect(without.suggestions).not.toContain('Fierillo');
+  });
+  it('sigue reconociendo transposición, omisión, inserción y sustitución en el diccionario propio', () => {
+    expect(engine.suggest('Fierlilo', ['Fierillo'])[0]).toBe('Fierillo');
+    expect(engine.suggest('Fierilo', ['Fierillo'])[0]).toBe('Fierillo');
+    expect(engine.suggest('Fierilllo', ['Fierillo'])[0]).toBe('Fierillo');
+    expect(engine.suggest('Fierillx', ['Fierillo'])[0]).toBe('Fierillo');
+  });
+  it('una palabra de 10.000 letras no cuelga y no entra en las sugerencias', () => {
+    const huge = 'A'.repeat(10_000);
+    const query = 'B'.repeat(10_000);
+    const t = performance.now();
+    const s = engine.suggest(query, [huge, 'Fierillo']);
+    expect(performance.now() - t).toBeLessThan(100);
+    expect(s).not.toContain(huge);
+  }, 1000);
+
+  it('una palabra guardada en NFD se sugiere igual que en NFC', () => {
+    const nfd = 'Fierille\u0301';
+    const nfc = 'Fierillé';
+    expect(nfd).not.toBe(nfc);
+    expect(engine.suggest('Fierilxo', [nfd])[0]).toBe(nfd);
+    expect(engine.suggest('Fierilxo', [nfc])[0]).toBe(nfc);
+  });
 });

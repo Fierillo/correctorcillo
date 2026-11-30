@@ -3,7 +3,7 @@ import type { Bigram } from './bigram';
 import { findErrors, type Range } from './check';
 import { findComas, type Comas } from './comas';
 import { findContext } from './context';
-import { expandWords } from './inflect';
+import { expandWords, fold } from './inflect';
 import { emptyLearned, type Learned } from './learned';
 import type { Openers } from './openers';
 import { findOpeners } from './punct';
@@ -11,11 +11,12 @@ import { spanishVariants } from './variants';
 import { isVoseo, voseoFix } from './voseo';
 
 export const MAX_SUGGESTIONS = 8;
+export const MAX_WORD = 64;
 export const MAX_CHECK_LEN = 50_000;
 
 export type SpellEngine = {
   check(text: string, userWords?: Iterable<string>, learned?: Learned): Range[];
-  suggest(word: string): string[];
+  suggest(word: string, userWords?: Iterable<string>): string[];
   // El modelo de contexto llega después: hasta entonces solo hay errores comunes.
   setModel(model: Bigram): void;
   // El modelo de posición del ¿ y ¡ también llega después: hasta entonces van al inicio.
@@ -26,12 +27,70 @@ export type SpellEngine = {
 
 export type Request =
   | { type: 'check'; text: string; userWords?: string[]; learned?: Learned }
-  | { type: 'suggest'; word: string };
+  | { type: 'suggest'; word: string; userWords?: string[] };
 
 export type Response =
   | { ok: true; type: 'check'; ranges: Range[] }
   | { ok: true; type: 'suggest'; suggestions: string[] }
   | { ok: false; error: string };
+
+
+// En palabras cortas solo cuenta la forma (tilde o mayúscula); en las largas, 1 o 2 ediciones.
+function closeLimit(len: number): number {
+  if (len <= 0) return -1;
+  if (len <= 2) return 0;
+  if (len <= 5) return 1;
+  return 2;
+}
+
+// Damerau-Levenshtein en 3 filas (memoria O(m)), con corte si la fila ya supera el umbral.
+function damerau(a: string, b: string, limit: number): number {
+  const n = a.length;
+  const m = b.length;
+  if (Math.abs(n - m) > limit) return limit + 1;
+  let prev2 = Array.from({ length: m + 1 }, () => 0);
+  let prev = Array.from({ length: m + 1 }, () => 0);
+  let curr = Array.from({ length: m + 1 }, () => 0);
+  for (let j = 0; j <= m; j++) prev[j] = j;
+  for (let i = 1; i <= n; i++) {
+    curr[0] = i;
+    let rowMin = curr[0];
+    for (let j = 1; j <= m; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let dist = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dist = Math.min(dist, prev2[j - 2] + 1);
+      }
+      curr[j] = dist;
+      if (dist < rowMin) rowMin = dist;
+    }
+    if (rowMin > limit) return limit + 1;
+    const tmp = prev2;
+    prev2 = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[m];
+}
+
+function nearUserWords(word: string, userWords: Iterable<string>): string[] {
+  const folded = fold(word);
+  const limit = closeLimit(folded.length);
+  if (limit < 0 || folded.length > MAX_WORD) return [];
+  const seen = new Set<string>();
+  const hits: { word: string; dist: number }[] = [];
+  for (const cand of expandWords(userWords)) {
+    const key = fold(cand);
+    if (seen.has(key) || key.length > MAX_WORD) continue;
+    if (Math.abs(key.length - folded.length) > limit) continue;
+    const dist = damerau(folded, key, limit);
+    if (dist > limit) continue;
+    seen.add(key);
+    hits.push({ word: cand, dist });
+  }
+  hits.sort((a, b) => a.dist - b.dist);
+  return hits.map((h) => h.word);
+}
 
 export function createEngine(aff: string, dic: string): SpellEngine {
   const spell = nspell(aff, dic);
@@ -63,9 +122,16 @@ export function createEngine(aff: string, dic: string): SpellEngine {
     setComas(m) {
       comas = m;
     },
-    suggest(word) {
+    suggest(word, userWords = []) {
+      // Variantes y nspell también explotan con una palabra enorme; el tope vale para todo el pedido.
+      if (fold(word).length > MAX_WORD) return [];
       const fix = voseoFix(word.toLowerCase(), known);
-      const all = [...(fix ? [fix] : []), ...spanishVariants(word, dict.correct), ...spell.suggest(word)];
+      const all = [
+        ...nearUserWords(word, userWords),
+        ...(fix ? [fix] : []),
+        ...spanishVariants(word, dict.correct),
+        ...spell.suggest(word),
+      ];
       return [...new Set(all)].slice(0, MAX_SUGGESTIONS);
     },
   };
@@ -76,7 +142,7 @@ export function handleRequest(engine: SpellEngine, req: Request): Response {
     return { ok: true, type: 'check', ranges: engine.check(req.text, req.userWords, req.learned) };
   }
   if (req.type === 'suggest') {
-    return { ok: true, type: 'suggest', suggestions: engine.suggest(req.word) };
+    return { ok: true, type: 'suggest', suggestions: engine.suggest(req.word, req.userWords) };
   }
   return { ok: false, error: 'unknown' };
 }
