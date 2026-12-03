@@ -1,7 +1,8 @@
 import { readBytes, readModel } from './bigram';
 import { createEngine, handleRequest, type Request, type SpellEngine } from './engine';
 import { createForeignEngine } from './foreign';
-import { cleanLang, LANGS, type Lang } from './idioma';
+import { combine } from './combo';
+import { cleanLang, DICTS, LANGS, type Base, type Lang } from './idioma';
 import { loadModule } from 'hunspell-asm';
 import { parseComas } from './comas';
 import { parseOpeners } from './openers';
@@ -59,21 +60,35 @@ const fileBytes = async (path: string) => {
 
 // Inglés y portugués: Hunspell en WebAssembly, solo si se eligen.
 let hunspell: ReturnType<typeof loadModule> | undefined;
-const foreign = new Map<Lang, Promise<SpellEngine>>();
-function engineFor(lang: Lang): Promise<SpellEngine> {
+const foreign = new Map<Base, Promise<SpellEngine>>();
+function baseEngine(lang: Base): Promise<SpellEngine> {
   if (lang === 'es') return ready;
   let e = foreign.get(lang);
   if (!e) {
     e = (async () => {
       hunspell ??= loadModule();
       const factory = await hunspell;
-      const name = LANGS[lang].dict;
+      const name = DICTS[lang];
       const [aff, dic] = await Promise.all([fileBytes(`dict/${name}.aff`), fileBytes(`dict/${name}.dic`)]);
       const h = factory.create(factory.mountBuffer(aff, `${name}.aff`), factory.mountBuffer(dic, `${name}.dic`));
       return createForeignEngine(h, lang);
     })();
     e.catch(() => foreign.delete(lang));
     foreign.set(lang, e);
+  }
+  return e;
+}
+
+// Un idioma o una combinación (el principal + inglés).
+const combos = new Map<Lang, Promise<SpellEngine>>();
+function engineFor(lang: Lang): Promise<SpellEngine> {
+  const [main, extra] = LANGS[lang].bases;
+  if (!extra) return baseEngine(main);
+  let e = combos.get(lang);
+  if (!e) {
+    e = Promise.all([baseEngine(main), baseEngine(extra)]).then(([a, b]) => combine(a, b));
+    e.catch(() => combos.delete(lang));
+    combos.set(lang, e);
   }
   return e;
 }

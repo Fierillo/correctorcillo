@@ -15,7 +15,8 @@ Todo corre en el navegador: sin red, sin enviar lo que escribís.
 ## Qué hace
 
 - **Ortografía** con diccionario `es_AR` y voseo (`tenés`, `mirá`). Las sugerencias se quedan con las palabras que se usan en el Río de la Plata, ordenadas por frecuencia en el corpus argentino («ahi» → «ahí», «ah»; nada de «phi»).
-- **Idioma** a elección en las opciones: español rioplatense (completo), inglés de EE. UU. o portugués de Brasil (ortografía con Hunspell en WebAssembly, más espacios, puntuación, palabra repetida y mayúscula).
+- **Idioma** a elección en las opciones: Español (Rioplatense), el completo; Inglés (Estados Unidos) o Portugués (Brasil), con ortografía por Hunspell en WebAssembly más espacios, puntuación, palabra repetida y mayúscula.
+- **Dos idiomas a la vez**: «Español (Rioplatense) + Inglés (Estados Unidos)» y «Portugués (Brasil) + Inglés (Estados Unidos)». Corrige en el idioma principal y no marca las palabras que existen en inglés («el meeting del deadline»).
 - **Gramática y estilo** al estilo LanguageTool (`src/reglas.ts`): más de 50 reglas con explicación, por ejemplo «haber si» → «a ver si», «e echo» → «he hecho», «habían muchas» → «había», dequeísmo y queísmo, tildes diacríticas («¿que?», «para mi.», «no se si»), contracciones («de el» → «del»), espacios y puntuación, mayúscula tras punto y redundancias («subir arriba»).
 - **Diccionario personal**: acepta flexiones (plurales y géneros) y las sugiere si escribís parecido.
 - **Contexto** por pares de palabras (`contexto.bin.gz`): «que pazo con» → «pasó».

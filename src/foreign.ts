@@ -4,7 +4,7 @@
 import type { Range } from './check';
 import { findErrors } from './check';
 import type { SpellEngine } from './engine';
-import type { Lang } from './idioma';
+import type { Base } from './idioma';
 import { expandWords, fold } from './inflect';
 import { MAX_SUGGESTIONS, MAX_WORD, typoChoices, emptyLearned } from './learned';
 import { findRules } from './reglas';
@@ -14,7 +14,7 @@ export type Speller = { spell(word: string): boolean; suggest(word: string): str
 // Apóstrofo tipográfico (don’t) igual que el recto (don't), que es como viene en el diccionario.
 const straight = (w: string) => w.replace(/’/g, "'");
 
-export function createForeignEngine(speller: Speller, lang: Exclude<Lang, 'es'>): SpellEngine {
+export function createForeignEngine(speller: Speller, lang: Exclude<Base, 'es'>): SpellEngine {
   const dict = { correct: (w: string) => speller.spell(straight(w)) };
   return {
     check(text, userWords = []) {

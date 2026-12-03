@@ -2,7 +2,7 @@
 // la regla que lo marcó, una explicación corta y las correcciones posibles.
 // Son patrones conservadores: mejor callar que marcar algo que está bien.
 import type { Range } from './check';
-import type { Lang } from './idioma';
+import type { Base } from './idioma';
 import { mask } from './punct';
 
 export type RuleKind = 'grammar' | 'style';
@@ -257,7 +257,7 @@ const RULES: Rule[] = [
 export const RULE_IDS = RULES.map((r) => r.id);
 export const ruleMessage = (id: string) => RULES.find((r) => r.id === id)?.message;
 
-export function findRules(text: string, lang: Lang = 'es'): RuleRange[] {
+export function findRules(text: string, lang: Base = 'es'): RuleRange[] {
   const prose = mask(text);
   const out: RuleRange[] = [];
   const taken: Array<[number, number]> = [];

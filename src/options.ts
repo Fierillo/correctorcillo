@@ -164,7 +164,7 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
       status,
       section('idioma-sec', h('h2', { textContent: 'Idioma' }),
         h('div', { className: 'fila' }, langSelect),
-        h('p', { className: 'ayuda', textContent: 'Español rioplatense es el completo (ortografía, contexto, signos, comas y gramática). Inglés y portugués revisan ortografía, espacios y puntuación.' }),
+        h('p', { className: 'ayuda', textContent: 'Español (Rioplatense) es el completo: ortografía, contexto, signos, comas y gramática. Inglés y portugués revisan ortografía, espacios y puntuación. Con «+ Inglés (Estados Unidos)» las palabras en inglés no se marcan como error.' }),
       ),
       section('palabras', wordTitle, addForm, filter, wordList),
       h('section', { id: 'aprendido' },

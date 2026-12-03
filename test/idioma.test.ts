@@ -4,7 +4,8 @@ import { rioplatense } from '../src/engine';
 import { createForeignEngine } from '../src/foreign';
 import { findRules } from '../src/reglas';
 import { tokenize } from '../src/tokenize';
-import { cleanLang } from '../src/idioma';
+import { cleanLang, LANGS } from '../src/idioma';
+import { combine } from '../src/combo';
 
 const model = () => {
   const buf = encodeModel({ ahí: 90000, ah: 4000, phi: 20, voy: 50000 }, new Map());
@@ -52,5 +53,26 @@ describe('inglés y portugués', () => {
   it('un idioma desconocido vuelve al español', () => {
     expect(cleanLang('fr')).toBe('es');
     expect(cleanLang('pt')).toBe('pt');
+  });
+});
+
+describe('dos idiomas a la vez', () => {
+  const es = createForeignEngine({ spell: (w) => ['hola', 'reunión', 'mañana'].includes(w.toLowerCase()), suggest: (w) => (w === 'reunon' ? ['reunión'] : []) }, 'pt');
+  const en = createForeignEngine({ spell: (w) => ['meeting', 'deadline'].includes(w.toLowerCase()), suggest: (w) => (w === 'meetng' ? ['meeting'] : []) }, 'en');
+  const both = combine(es, en);
+
+  it('una palabra en inglés no es error; una mal escrita en los dos sí', () => {
+    expect(both.check('Hola mañana meeting reunon').map((r) => r.word)).toEqual(['reunon']);
+  });
+
+  it('sugiere primero en el idioma principal y en inglés solo si no hay otra', () => {
+    expect(both.suggest('reunon')).toEqual(['reunión']);
+    expect(both.suggest('meetng')).toEqual(['meeting']);
+  });
+
+  it('las combinaciones existen con nombres parejos', () => {
+    expect(LANGS['es+en'].label).toBe('Español (Rioplatense) + Inglés (Estados Unidos)');
+    expect(LANGS['pt+en'].bases).toEqual(['pt', 'en']);
+    expect(cleanLang('es+en')).toBe('es+en');
   });
 });
