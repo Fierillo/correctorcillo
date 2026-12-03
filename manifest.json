@@ -1,11 +1,16 @@
 {
   "manifest_version": 3,
   "name": "Correctorcillo",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Corrector ortográfico en español, local y sin red. Subraya mientras escribís y no modifica tu texto salvo que elijas una sugerencia.",
   "permissions": ["storage", "offscreen"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "icons": { "16": "icons/icono-16.png", "32": "icons/icono-32.png", "48": "icons/icono-48.png", "128": "icons/icono-128.png" },
   "action": {
-    "default_title": "Correctorcillo: mi diccionario"
+    "default_title": "Correctorcillo: idioma y diccionario",
+    "default_icon": { "16": "icons/icono-16.png", "32": "icons/icono-32.png", "48": "icons/icono-48.png", "128": "icons/icono-128.png" }
   },
   "options_ui": {
     "page": "options.html",
@@ -19,6 +24,8 @@
       "matches": ["<all_urls>"],
       "js": ["content.js"],
       "all_frames": true,
+      "match_about_blank": true,
+      "match_origin_as_fallback": true,
       "run_at": "document_idle"
     }
   ]

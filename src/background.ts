@@ -1,5 +1,7 @@
 import { acceptPair, addBigrams, isMap, learnFix, learnTypo, parseLearned, type Learned } from './learned';
-import { cleanWords, LEARNED_KEY, WORDS_KEY } from './prefs';
+import { cleanWords, IGNORED_KEY, LANG_KEY, LEARNED_KEY, RULES_OFF_KEY, WORDS_KEY } from './prefs';
+import { cleanLang, type Lang } from './idioma';
+import type { Range } from './check';
 import { openUserDict, type Storage } from './userDict';
 
 const OFFSCREEN = 'offscreen.html';
@@ -20,6 +22,27 @@ let userWords: Promise<string[]> = storage.load();
 // así el chequeo siguiente lo usa sin esperar una relectura.
 const readLearned = async () => parseLearned((await chrome.storage.local.get(LEARNED_KEY))[LEARNED_KEY]);
 let learned: Promise<Learned> = readLearned();
+
+// Reglas apagadas y casos ignorados («REGLA|texto»): se filtran antes de devolver el chequeo.
+const readList = async (key: string) => new Set(cleanWords((await chrome.storage.local.get(key))[key]));
+let lang: Promise<Lang> = chrome.storage.local.get(LANG_KEY).then((r) => cleanLang(r[LANG_KEY]));
+let rulesOff: Promise<Set<string>> = readList(RULES_OFF_KEY);
+let ignored: Promise<Set<string>> = readList(IGNORED_KEY);
+export const ignoreKey = (rule: string, word: string) => `${rule}|${word.toLowerCase()}`;
+
+async function addToList(key: string, value: string): Promise<void> {
+  const list = await readList(key);
+  list.add(value);
+  await chrome.storage.local.set({ [key]: [...list] });
+}
+
+async function visible(res: unknown): Promise<unknown> {
+  const r = res as { ok?: boolean; type?: string; ranges?: Range[] };
+  if (!r?.ok || r.type !== 'check' || !Array.isArray(r.ranges)) return res;
+  const off = await rulesOff;
+  const ign = await ignored;
+  return { ...r, ranges: r.ranges.filter((x) => !x.rule || (!off.has(x.rule) && !ign.has(ignoreKey(x.rule, x.word)))) };
+}
 
 // En cadena, para que dos aprendizajes seguidos no se pisen.
 // Si guardar falla, se avisa y se sigue con lo anterior: la cadena nunca queda rechazada.
@@ -44,6 +67,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     dict = openUserDict(storage);
   }
   if (changes[LEARNED_KEY]) learned = Promise.resolve(parseLearned(changes[LEARNED_KEY].newValue));
+  if (changes[LANG_KEY]) lang = Promise.resolve(cleanLang(changes[LANG_KEY].newValue));
+  if (changes[RULES_OFF_KEY]) rulesOff = Promise.resolve(new Set(cleanWords(changes[RULES_OFF_KEY].newValue)));
+  if (changes[IGNORED_KEY]) ignored = Promise.resolve(new Set(cleanWords(changes[IGNORED_KEY].newValue)));
 });
 
 async function ensureOffscreen(): Promise<void> {
@@ -75,13 +101,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       await ensureOffscreen();
       const words = await userWords;
       sendResponse(
-        await chrome.runtime.sendMessage({
-          target: 'offscreen',
-          type: 'check',
-          text: msg.text,
-          userWords: words,
-          learned: await learned,
-        }),
+        await visible(
+          await chrome.runtime.sendMessage({
+            target: 'offscreen',
+            type: 'check',
+            text: msg.text,
+            userWords: words,
+            learned: await learned,
+            lang: await lang,
+          }),
+        ),
       );
     })();
     return true;
@@ -96,6 +125,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           word: msg.word,
           userWords: await userWords,
           learned: await learned,
+          lang: await lang,
         }),
       );
     })();
@@ -116,6 +146,21 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   }
   if (msg.type === 'accept' && typeof prev === 'string' && typeof word === 'string') {
     void updateLearned((l) => acceptPair(l, prev, word)).then(() => sendResponse({ ok: true }));
+    return true;
+  }
+  if (msg.type === 'ignore' && typeof msg.rule === 'string' && typeof msg.word === 'string') {
+    const key = ignoreKey(msg.rule, msg.word);
+    void addToList(IGNORED_KEY, key).then(() => {
+      ignored = readList(IGNORED_KEY);
+      sendResponse({ ok: true });
+    });
+    return true;
+  }
+  if (msg.type === 'disableRule' && typeof msg.rule === 'string') {
+    void addToList(RULES_OFF_KEY, msg.rule).then(() => {
+      rulesOff = readList(RULES_OFF_KEY);
+      sendResponse({ ok: true });
+    });
     return true;
   }
   if (msg.type === 'addWord' && typeof msg.word === 'string') {

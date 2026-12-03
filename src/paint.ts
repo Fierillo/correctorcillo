@@ -8,6 +8,8 @@ export type Painter = {
 
 const HIGHLIGHT = 'correctorcillo';
 const HIGHLIGHT_CTX = 'correctorcillo-contexto';
+const HIGHLIGHT_STYLE = 'correctorcillo-estilo';
+const STYLE_CLASS = 'correctorcillo-sty';
 const MIRROR_CLASS = 'correctorcillo-mirror';
 const MIRROR_INNER = 'correctorcillo-mirror-inner';
 const ERR_CLASS = 'correctorcillo-err';
@@ -19,10 +21,13 @@ const STYLE = `::highlight(correctorcillo){text-decoration:underline wavy red}
 .correctorcillo-mirror-inner{margin:0;color:transparent;background:transparent}
 .correctorcillo-err{color:transparent;text-decoration:underline wavy red;text-decoration-color:red}
 ::highlight(correctorcillo-contexto){text-decoration:underline dotted 2px #f59e0b}
-.correctorcillo-ctx{color:transparent;text-decoration:underline dotted 2px #f59e0b;text-decoration-color:#f59e0b}`;
+.correctorcillo-ctx{color:transparent;text-decoration:underline dotted 2px #f59e0b;text-decoration-color:#f59e0b}
+::highlight(correctorcillo-estilo){text-decoration:underline dotted 2px #1a73e8}
+.correctorcillo-sty{color:transparent;text-decoration:underline dotted 2px #1a73e8;text-decoration-color:#1a73e8}`;
 
 // Subrayado suave: palabra fuera de contexto, ¿/¡ faltante o coma (avisos, no errores de ortografía).
-const isContext = (r: Range) => r.kind === 'context' || r.kind === 'punct' || r.kind === 'coma';
+const isContext = (r: Range) => r.kind === 'context' || r.kind === 'punct' || r.kind === 'coma' || r.kind === 'grammar';
+const isStyle = (r: Range) => r.kind === 'style';
 
 const COPY_STYLES = [
   'boxSizing',
@@ -74,6 +79,8 @@ export function createPainter(_doc: Document): Painter {
 
 export function paintErrors(host: Element, ranges: Range[]): globalThis.Range[] {
   ensureStyle(host.ownerDocument);
+  const root = host.getRootNode();
+  if (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot) ensureShadowStyle(root);
   if (isTextControl(host)) {
     paintMirror(host, ranges);
     return [];
@@ -95,25 +102,28 @@ function paintHighlight(host: Element, ranges: Range[]): globalThis.Range[] {
   const doc = host.ownerDocument;
   const spell: globalThis.Range[] = [];
   const context: globalThis.Range[] = [];
+  const style: globalThis.Range[] = [];
   for (const r of ranges) {
     const pts = pointsForRange(map, r.start, r.end);
     if (!pts) continue;
     const range = doc.createRange();
     range.setStart(pts.start.node, pts.start.offset);
     range.setEnd(pts.end.node, pts.end.offset);
-    (isContext(r) ? context : spell).push(range);
+    (isStyle(r) ? style : isContext(r) ? context : spell).push(range);
   }
   const css = doc.defaultView?.CSS;
   if (css?.highlights && typeof Highlight !== 'undefined') {
     css.highlights.set(HIGHLIGHT, new Highlight(...spell));
     css.highlights.set(HIGHLIGHT_CTX, new Highlight(...context));
+    css.highlights.set(HIGHLIGHT_STYLE, new Highlight(...style));
   }
-  return [...spell, ...context];
+  return [...spell, ...context, ...style];
 }
 
 function clearHighlight(doc: Document): void {
   doc.defaultView?.CSS?.highlights?.delete(HIGHLIGHT);
   doc.defaultView?.CSS?.highlights?.delete(HIGHLIGHT_CTX);
+  doc.defaultView?.CSS?.highlights?.delete(HIGHLIGHT_STYLE);
 }
 
 function paintMirror(host: HTMLTextAreaElement | HTMLInputElement, ranges: Range[]): void {
@@ -158,7 +168,7 @@ function mirrorNodes(doc: Document, text: string, ranges: Range[]): Array<Text |
   for (const r of [...ranges].sort((a, b) => a.start - b.start)) {
     if (r.start > i) nodes.push(doc.createTextNode(text.slice(i, r.start)));
     const span = doc.createElement('span');
-    span.className = isContext(r) ? CTX_CLASS : ERR_CLASS;
+    span.className = isStyle(r) ? STYLE_CLASS : isContext(r) ? CTX_CLASS : ERR_CLASS;
     span.textContent = text.slice(r.start, r.end);
     nodes.push(span);
     i = Math.max(i, r.end);
@@ -195,6 +205,14 @@ function clearMirror(host: HTMLTextAreaElement | HTMLInputElement): void {
   entry.cleanup();
   entry.wrap.remove();
   mirrors.delete(host);
+}
+
+function ensureShadowStyle(root: ShadowRoot): void {
+  if (root.getElementById(STYLE_ID)) return;
+  const style = root.ownerDocument.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = STYLE;
+  root.append(style);
 }
 
 function ensureStyle(doc: Document): void {

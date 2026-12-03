@@ -14,7 +14,8 @@ export function readField(host: Element): { text: string; caret: number } {
     return { text: host.value, caret: host.selectionStart ?? host.value.length };
   }
   const map = mapEditable(host);
-  const sel = host.ownerDocument.defaultView?.getSelection();
+  const root = host.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
+  const sel = root.getSelection?.() ?? host.ownerDocument.defaultView?.getSelection();
   return {
     text: map.text,
     caret: caretOffset(map, sel ?? { focusNode: null, focusOffset: 0 }, host),

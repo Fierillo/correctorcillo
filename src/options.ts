@@ -2,8 +2,10 @@
 import { emptyLearned, parseLearned, type Learned } from './learned';
 import {
   cleanWords, describeFix, describePair, exportData, LEARNED_KEY, listWords, mergeImport, parseImport,
-  removeAccepted, removeFix, removeWord, WORDS_KEY,
+  IGNORED_KEY, LANG_KEY, removeAccepted, removeFix, removeWord, RULES_OFF_KEY, WORDS_KEY,
 } from './prefs';
+import { ruleMessage } from './reglas';
+import { cleanLang, LANGS, type Lang } from './idioma';
 import { openUserDict } from './userDict';
 
 export type Area = { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
@@ -21,6 +23,17 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
   const readLearned = async () => parseLearned((await area.get(LEARNED_KEY))[LEARNED_KEY]);
   let words = await readWords();
   let learned = await readLearned();
+  // Reglas de gramática apagadas y casos ignorados desde la tarjeta.
+  const readList = async (key: string) => cleanWords((await area.get(key))[key]);
+  let rulesOff = await readList(RULES_OFF_KEY);
+  let ignored = await readList(IGNORED_KEY);
+  const saveList = async (key: string, value: string) => {
+    const next = (await readList(key)).filter((v) => v !== value);
+    await area.set({ [key]: next });
+    if (key === RULES_OFF_KEY) rulesOff = next;
+    else ignored = next;
+    render();
+  };
 
   const status = h('p', { className: 'estado' });
   status.setAttribute('role', 'status');
@@ -69,6 +82,18 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
       render();
     })();
   });
+
+  const langSelect = h('select', { id: 'idioma' });
+  langSelect.setAttribute('aria-label', 'Idioma de corrección');
+  for (const [code, { label }] of Object.entries(LANGS)) langSelect.append(h('option', { value: code, textContent: label }));
+  langSelect.value = cleanLang((await area.get(LANG_KEY))[LANG_KEY]);
+  langSelect.addEventListener('change', () => {
+    const next: Lang = cleanLang(langSelect.value);
+    void area.set({ [LANG_KEY]: next }).then(() => say(`Idioma: ${LANGS[next].label}.`));
+  });
+
+  const rulesOffList = h('ul');
+  const ignoredList = h('ul');
 
   // Aprendido por contexto
   const fixList = h('ul');
@@ -137,11 +162,20 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     h('main', {},
       h('h1', { textContent: 'Correctorcillo' }),
       status,
+      section('idioma-sec', h('h2', { textContent: 'Idioma' }),
+        h('div', { className: 'fila' }, langSelect),
+        h('p', { className: 'ayuda', textContent: 'Español rioplatense es el completo (ortografía, contexto, signos, comas y gramática). Inglés y portugués revisan ortografía, espacios y puntuación.' }),
+      ),
       section('palabras', wordTitle, addForm, filter, wordList),
       h('section', { id: 'aprendido' },
         h('h2', { textContent: 'Aprendido por contexto' }),
         section('correcciones', h('h3', { textContent: 'Correcciones' }), h('p', { className: 'ayuda', textContent: 'Se marcan siempre con tu corrección primero.' }), fixList),
         section('aceptados', h('h3', { textContent: 'No marcar acá' }), h('p', { className: 'ayuda', textContent: 'No se marcan después de esa palabra.' }), acceptedList),
+      ),
+      h('section', { id: 'reglas' },
+        h('h2', { textContent: 'Reglas de gramática y estilo' }),
+        section('reglas-apagadas', h('h3', { textContent: 'Reglas desactivadas' }), h('p', { className: 'ayuda', textContent: 'Borrala de la lista para que vuelva a revisar.' }), rulesOffList),
+        section('ignorados', h('h3', { textContent: 'Casos ignorados' }), h('p', { className: 'ayuda', textContent: 'Lo que marcaste con «Ignorar acá».' }), ignoredList),
       ),
       section('uso', h('h2', { textContent: 'Aprendido mientras escribís' }),
         h('div', { className: 'fila' }, typoCount, clearTypos),
@@ -163,6 +197,8 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     const accepted = [...learned.accepted].sort((a, b) => describePair(a).localeCompare(describePair(b), 'es'));
     typoCount.textContent = `Typos frecuentes: ${Object.keys(learned.typos ?? {}).length}`;
     bigramCount.textContent = `Bigramas locales: ${Object.keys(learned.bigrams ?? {}).length}`;
+    rulesOffList.replaceChildren(...[...rulesOff].sort().map((r) => item(`${r}: ${ruleMessage(r) ?? ''}`, () => void saveList(RULES_OFF_KEY, r))));
+    ignoredList.replaceChildren(...[...ignored].sort().map((k) => item(k.replace('|', ': «') + '»', () => void saveList(IGNORED_KEY, k))));
     acceptedList.replaceChildren(...accepted.map((k) => item(describePair(k), () => void saveLearned((l) => removeAccepted(l, k)))));
   }
   render();

@@ -31,9 +31,16 @@ describe('isEligible', () => {
     expect(isEligible(el('<div contenteditable="false"></div>'))).toBe(false);
   });
 
-  it('respeta spellcheck="false" (editores de código y campos que piden no corregir)', () => {
-    expect(isEligible(el('<textarea spellcheck="false"></textarea>'))).toBe(false);
-    expect(isEligible(el('<div contenteditable="true" spellcheck="false"></div>'))).toBe(false);
+  it('como LanguageTool, corrige aunque el sitio apague el corrector del navegador con spellcheck="false"', () => {
+    expect(isEligible(el('<textarea spellcheck="false"></textarea>'))).toBe(true);
+    expect(isEligible(el('<div contenteditable="true" spellcheck="false"></div>'))).toBe(true);
+  });
+
+  it('no corrige editores de código ni campos que lo piden explícitamente', () => {
+    expect(isEligible(el('<div class="cm-editor"><div contenteditable="true"></div></div>').querySelector('[contenteditable]')!)).toBe(false);
+    expect(isEligible(el('<div class="monaco-editor"><textarea></textarea></div>').querySelector('textarea')!)).toBe(false);
+    expect(isEligible(el('<textarea data-gramm="false"></textarea>'))).toBe(false);
+    expect(isEligible(el('<textarea data-correctorcillo="off"></textarea>'))).toBe(false);
   });
 
   it('ignora campos ocultos (hidden o aria-hidden)', () => {

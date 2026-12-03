@@ -89,7 +89,15 @@ describe('background: lo que cambia la página de opciones llega al próximo che
       word: 'Fierilo',
       userWords: ['Fierillo'],
       learned: expect.objectContaining({ typos: expect.any(Object), bigrams: expect.any(Object) }),
+      lang: 'es',
     });
+  });
+
+  it('el idioma elegido en las opciones viaja con cada pedido', async () => {
+    await optionsWrite({ idioma: 'pt' });
+    await send({ type: 'check', text: 'voce' });
+    expect(toOffscreen.mock.calls.at(-1)![0]).toMatchObject({ type: 'check', lang: 'pt' });
+    await optionsWrite({ idioma: 'es' });
   });
 
   it('el pedido de sugerencias también lleva lo aprendido (typos y bigramas)', async () => {

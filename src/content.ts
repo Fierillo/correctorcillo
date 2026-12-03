@@ -31,6 +31,12 @@ const ports: Ports = {
   async observe(additions) {
     await ask({ type: 'observe', additions });
   },
+  async ignore(rule, word) {
+    await ask({ type: 'ignore', rule, word });
+  },
+  async disableRule(rule) {
+    await ask({ type: 'disableRule', rule });
+  },
 };
 
-startCorrector(document, ports);
+startCorrector(document, ports, undefined, true);

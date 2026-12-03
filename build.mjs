@@ -17,6 +17,8 @@ await esbuild.build({
   target: 'chrome120',
   platform: 'browser',
   legalComments: 'none',
+  // hunspell-asm: su versión ESM llama a un namespace de nanoid como función y rompe; la CommonJS anda.
+  mainFields: ['browser', 'main'],
   logLevel: 'info',
 });
 
@@ -25,3 +27,4 @@ cpSync('src/offscreen.html', 'dist/offscreen.html');
 cpSync('src/options.html', 'dist/options.html');
 cpSync('dict', 'dist/dict', { recursive: true });
 cpSync('model', 'dist/model', { recursive: true });
+cpSync('icons', 'dist/icons', { recursive: true, filter: (f) => !f.endsWith('.svg') });

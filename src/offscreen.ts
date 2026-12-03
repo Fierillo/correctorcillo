@@ -1,5 +1,8 @@
 import { readBytes, readModel } from './bigram';
 import { createEngine, handleRequest, type Request, type SpellEngine } from './engine';
+import { createForeignEngine } from './foreign';
+import { cleanLang, LANGS, type Lang } from './idioma';
+import { loadModule } from 'hunspell-asm';
 import { parseComas } from './comas';
 import { parseOpeners } from './openers';
 
@@ -48,10 +51,37 @@ void ready
   })
   .catch((err: unknown) => console.warn('[correctorcillo] sin modelo de comas', err));
 
+const fileBytes = async (path: string) => {
+  const r = await fetch(chrome.runtime.getURL(path));
+  if (!r.ok) throw new Error(`no se pudo leer ${path} (${r.status})`);
+  return new Uint8Array(await r.arrayBuffer());
+};
+
+// Inglés y portugués: Hunspell en WebAssembly, solo si se eligen.
+let hunspell: ReturnType<typeof loadModule> | undefined;
+const foreign = new Map<Lang, Promise<SpellEngine>>();
+function engineFor(lang: Lang): Promise<SpellEngine> {
+  if (lang === 'es') return ready;
+  let e = foreign.get(lang);
+  if (!e) {
+    e = (async () => {
+      hunspell ??= loadModule();
+      const factory = await hunspell;
+      const name = LANGS[lang].dict;
+      const [aff, dic] = await Promise.all([fileBytes(`dict/${name}.aff`), fileBytes(`dict/${name}.dic`)]);
+      const h = factory.create(factory.mountBuffer(aff, `${name}.aff`), factory.mountBuffer(dic, `${name}.dic`));
+      return createForeignEngine(h, lang);
+    })();
+    e.catch(() => foreign.delete(lang));
+    foreign.set(lang, e);
+  }
+  return e;
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return;
   if (msg.type !== 'check' && msg.type !== 'suggest') return;
-  void ready
+  void engineFor(cleanLang(msg.lang))
     .then((engine) => handleRequest(engine, msg as Request))
     .then(sendResponse)
     .catch((err: unknown) => sendResponse({ ok: false, error: String(err) }));

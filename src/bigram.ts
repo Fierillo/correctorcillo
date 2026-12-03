@@ -94,6 +94,9 @@ export function decodeModel(buf: ArrayBuffer): Bigram {
   return model;
 }
 
+// Cuántas veces aparece la palabra en el corpus del modelo (0 si no está o no es un modelo cargado).
+export const wordCount = (model: Bigram, w: string): number => stats.get(model)?.count(w) ?? 0;
+
 type Stats = { pair(a: string, b: string): number; count(w: string): number; total: number; mu: number; V: number };
 const stats = new WeakMap<Bigram, Stats>();
 

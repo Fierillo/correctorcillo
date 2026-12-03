@@ -1,5 +1,6 @@
 import nspell from 'nspell';
-import type { Bigram } from './bigram';
+import { wordCount, type Bigram } from './bigram';
+import type { Lang } from './idioma';
 import { findErrors, type Range } from './check';
 import { findComas, type Comas } from './comas';
 import { findContext } from './context';
@@ -7,6 +8,7 @@ import { expandWords, fold } from './inflect';
 import { emptyLearned, MAX_SUGGESTIONS, MAX_WORD, typoChoices, type Learned } from './learned';
 import type { Openers } from './openers';
 import { findOpeners } from './punct';
+import { findRules } from './reglas';
 import { spanishVariants } from './variants';
 import { isVoseo, voseoFix } from './voseo';
 
@@ -25,8 +27,8 @@ export type SpellEngine = {
 };
 
 export type Request =
-  | { type: 'check'; text: string; userWords?: string[]; learned?: Learned }
-  | { type: 'suggest'; word: string; userWords?: string[]; learned?: Learned };
+  | { type: 'check'; text: string; userWords?: string[]; learned?: Learned; lang?: Lang }
+  | { type: 'suggest'; word: string; userWords?: string[]; learned?: Learned; lang?: Lang };
 
 export type Response =
   | { ok: true; type: 'check'; ranges: Range[] }
@@ -109,7 +111,12 @@ export function createEngine(aff: string, dic: string): SpellEngine {
         at.delete(r.start);
         return c ? { ...r, suggestions: c.suggestions } : r;
       });
-      return [...merged, ...at.values(), ...findOpeners(text, openers), ...findComas(text, comas)].sort((a, b) => a.start - b.start);
+      // Las reglas explican mejor el problema: si pisan otro hallazgo, quedan ellas.
+      // Salvo la mayúscula: si la palabra además está mal escrita, primero va la ortografía.
+      const rules = findRules(text).filter((g) => g.rule !== 'MAYUSCULA_INICIO' || !spell.some((r) => r.start < g.end && r.end > g.start));
+      const free = (r: Range) => !rules.some((g) => r.start < g.end && r.end > g.start);
+      const rest = [...merged, ...at.values(), ...findOpeners(text, openers), ...findComas(text, comas)].filter(free);
+      return [...rest, ...rules].sort((a, b) => a.start - b.start);
     },
     setModel(m) {
       model = m;
@@ -128,12 +135,26 @@ export function createEngine(aff: string, dic: string): SpellEngine {
         ...typoChoices(learned, word),
         ...nearUserWords(word, userWords),
         ...(fix ? [fix] : []),
-        ...spanishVariants(word, dict.correct),
-        ...spell.suggest(word),
+        ...rioplatense(spanishVariants(word, dict.correct), spell.suggest(word), model),
       ];
       return [...new Set(all)].slice(0, MAX_SUGGESTIONS);
     },
   };
+}
+
+// Las sugerencias del diccionario se quedan con las palabras que de verdad se usan en el Río de la Plata
+// (las que aparecen en el corpus del modelo de contexto, sin rarezas) y se ordenan por frecuencia: «ahi» → «ahí», no «phi».
+// Primero las variantes de tilde; si ninguna aparece en el corpus, se deja la lista como venía.
+export function rioplatense(variants: string[], suggested: string[], model: Bigram | null): string[] {
+  if (!model) return [...variants, ...suggested];
+  const freq = (w: string) => wordCount(model, w.toLowerCase());
+  // Fuera también las rarezas: cien veces menos usadas que la mejor opción («phi» al lado de «ahí»).
+  const top = Math.max(0, ...[...variants, ...suggested].map(freq));
+  const common = (w: string) => freq(w) > 0 && freq(w) * 100 >= top;
+  const used = (list: string[]) => list.filter(common).sort((a, b) => freq(b) - freq(a));
+  const v = used(variants);
+  const s = used(suggested);
+  return v.length || s.length ? [...v, ...s] : [...variants, ...suggested];
 }
 
 export function handleRequest(engine: SpellEngine, req: Request): Response {
