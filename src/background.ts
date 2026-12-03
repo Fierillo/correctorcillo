@@ -131,6 +131,14 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     })();
     return true;
   }
+  // Sinónimos y reescritura: van directo al offscreen con el idioma elegido.
+  if ((msg.type === 'synonyms' && typeof msg.word === 'string') || (msg.type === 'rewrite' && typeof msg.text === 'string')) {
+    void (async () => {
+      await ensureOffscreen();
+      sendResponse(await chrome.runtime.sendMessage({ target: 'offscreen', type: msg.type, word: msg.word, text: msg.text, tone: msg.tone, lang: await lang }));
+    })().catch((err: unknown) => sendResponse({ ok: false, error: 'fallo', detail: String(err) }));
+    return true;
+  }
   const { prev, word, choice } = msg;
   if (msg.type === 'learn' && typeof prev === 'string' && typeof word === 'string' && typeof choice === 'string') {
     void updateLearned((l) => {

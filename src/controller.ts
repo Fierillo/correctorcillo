@@ -3,7 +3,9 @@ import { prevWord, textPairs } from './context';
 import { deltaCounts, peakCounts } from './learned';
 import { editableHost, readField } from './field';
 import { createBadge, type Badge } from './badge';
-import { closeMenu, errorAt, openMenu } from './menu';
+import { REWRITE_ERRORS, type RewriteResult, type Tone } from './ia';
+import { closeMenu, errorAt, openCard, openMenu } from './menu';
+import { caretOffset, mapEditable } from './offsets';
 import { createPainter, type Painter } from './paint';
 import { replaceInField } from './replaceField';
 import { createScheduler } from './scheduler';
@@ -22,7 +24,44 @@ export type Ports = {
   // Reglas de gramática y estilo: ignorar un caso o apagar la regla.
   ignore?(rule: string, word: string): Promise<void>;
   disableRule?(rule: string): Promise<void>;
+  // Sinónimos agrupados por sentido y reescritura con la IA del navegador.
+  synonyms?(word: string): Promise<string[][]>;
+  rewrite?(text: string, tone: Tone): Promise<RewriteResult>;
 };
+
+const LETTER = /[\p{L}\p{M}]/u;
+
+// La palabra que cubre la selección (doble clic); null si la selección abarca más de una.
+export function wordAround(text: string, start: number, end: number): { word: string; start: number; end: number } | null {
+  let a = start;
+  let b = Math.max(start, end);
+  while (b > a && !LETTER.test(text[b - 1]!)) b--;
+  while (a < b && !LETTER.test(text[a]!)) a++;
+  if (a === b) {
+    // Selección vacía: la palabra donde está el cursor.
+    while (a > 0 && LETTER.test(text[a - 1]!)) a--;
+    while (b < text.length && LETTER.test(text[b]!)) b++;
+  }
+  while (a > 0 && LETTER.test(text[a - 1]!)) a--;
+  while (b < text.length && LETTER.test(text[b]!)) b++;
+  const word = text.slice(a, b);
+  return word && [...word].every((c) => LETTER.test(c)) ? { word, start: a, end: b } : null;
+}
+
+// Inicio y fin de lo seleccionado dentro del campo, en el texto plano del campo.
+function selectionOf(host: Element): { start: number; end: number } | null {
+  if (host instanceof HTMLTextAreaElement || host instanceof HTMLInputElement) {
+    if (host.selectionStart === null || host.selectionEnd === null) return null;
+    return { start: host.selectionStart, end: host.selectionEnd };
+  }
+  const root = host.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
+  const sel = root.getSelection?.() ?? host.ownerDocument.defaultView?.getSelection();
+  if (!sel || !sel.anchorNode) return null;
+  const map = mapEditable(host);
+  const a = caretOffset(map, { focusNode: sel.anchorNode, focusOffset: sel.anchorOffset }, host);
+  const b = caretOffset(map, sel, host);
+  return { start: Math.min(a, b), end: Math.max(a, b) };
+}
 
 // En Shadow DOM el evento llega retargeteado al host: el origen real es el primero del camino.
 const origin = (ev: Event): EventTarget | null => (ev.composedPath?.()[0] as EventTarget | undefined) ?? ev.target;
@@ -64,6 +103,7 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
     observer = null;
     if (host) painter.clear(host);
     badge?.hide();
+    hidePill();
     ranges = [];
     lastText = '';
     host = null;
@@ -153,6 +193,7 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
 
   const onInput = (ev: Event) => {
     if (!inHost(origin(ev))) return;
+    hidePill();
     edited.add(host!);
     closeMenu();
     refresh();
@@ -265,6 +306,119 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
     showCard(me, err, true);
   };
 
+  // Reemplaza un tramo del campo (sinónimo o texto reescrito) y vuelve a revisar.
+  const replaceSpan = (el: Element, start: number, expected: string, next: string) => {
+    if (host !== el) return;
+    replaceInField(el, start, expected, next);
+    scheduler.touch();
+  };
+
+  // Doble clic sobre una palabra (que no esté marcada como error): sus sinónimos.
+  const onDblClick = (ev: Event) => {
+    if (!ports.synonyms || !host || !inHost(origin(ev))) return;
+    const me = ev as MouseEvent;
+    const sel = selectionOf(host);
+    if (!sel) return;
+    const el = host;
+    const w = wordAround(readField(el).text, sel.start, sel.end);
+    if (!w || ranges.some((r) => r.start < w.end && r.end > w.start)) return;
+    hidePill();
+    void ports
+      .synonyms(w.word)
+      .catch(() => [] as string[][])
+      .then((groups) => {
+        if (host !== el) return;
+        openCard({
+          doc: el.ownerDocument,
+          x: me.clientX,
+          y: me.clientY,
+          color: '#1a73e8',
+          label: `Sinónimos de «${w.word}»`,
+          build(c) {
+            if (!groups.length) c.note('No encontré sinónimos para esta palabra.', { color: '#80868b', fontStyle: 'italic' });
+            groups.forEach((g, i) => {
+              if (groups.length > 1) c.heading(`Sentido ${i + 1}`);
+              for (const s of g) c.chip(s, () => replaceSpan(el, w.start, w.word, s));
+            });
+          },
+        });
+      });
+  };
+
+  // Al seleccionar una frase (3 palabras o más) con el mouse: botón para reescribirla con IA.
+  let pill: HTMLElement | null = null;
+  function hidePill() {
+    pill?.remove();
+    pill = null;
+  }
+
+  const openRewrite = (el: Element, x: number, y: number, start: number, original: string) => {
+    const tones: Array<[Tone, string]> = [['formal', 'Más formal'], ['natural', 'Más natural'], ['claro', 'Más claro']];
+    openCard({
+      doc: el.ownerDocument,
+      x,
+      y,
+      color: '#7b1fa2',
+      label: 'Reescribir con IA',
+      message: 'Elegí cómo querés que quede. Corre en tu compu: el texto no sale de tu navegador.',
+      build(c) {
+        const run = (tone: Tone) => {
+          c.clear();
+          c.note('Reescribiendo…', { color: '#80868b', fontStyle: 'italic' });
+          void ports.rewrite!(original, tone).then((res) => {
+            c.clear();
+            if (!res.ok) {
+              c.note(REWRITE_ERRORS[res.error], { color: '#b3261e' });
+              return;
+            }
+            c.note(res.text, { background: '#f8f9fa', borderLeft: '3px solid #7b1fa2', margin: '4px 12px', padding: '6px 8px' });
+            c.chip('Reemplazar', () => replaceSpan(el, start, original, res.text));
+            c.chip('Otra versión', () => run(tone), true);
+            for (const [t, label] of tones) if (t !== tone) c.chip(label, () => run(t), true);
+          });
+        };
+        for (const [t, label] of tones) c.chip(label, () => run(t), true);
+      },
+    });
+  };
+
+  const onMouseUp = (ev: Event) => {
+    if (!ports.rewrite || !host || !inHost(origin(ev))) return;
+    const me = ev as MouseEvent;
+    const el = host;
+    // Después del mouseup la selección ya quedó armada.
+    setTimeout(() => {
+      if (host !== el) return;
+      const sel = selectionOf(el);
+      const text = readField(el).text;
+      const chosen = sel ? text.slice(sel.start, sel.end) : '';
+      if (!sel || chosen.trim().split(/\s+/).length < 3 || chosen.length > 2000) return hidePill();
+      hidePill();
+      const doc = el.ownerDocument;
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'correctorcillo-reescribir';
+      b.textContent = '✎ Reescribir';
+      b.title = 'Correctorcillo: reescribir con IA';
+      Object.assign(b.style, {
+        position: 'fixed', left: `${me.clientX + 8}px`, top: `${me.clientY + 12}px`, zIndex: '2147483646', border: '0', borderRadius: '14px',
+        background: '#7b1fa2', color: '#fff', font: '600 12px/1 system-ui,sans-serif', padding: '6px 10px', cursor: 'pointer', boxShadow: '0 2px 6px rgba(0,0,0,.25)',
+      } satisfies Partial<CSSStyleDeclaration>);
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        hidePill();
+        openRewrite(el, me.clientX, me.clientY, sel.start, chosen);
+      });
+      doc.body.append(b);
+      pill = b;
+    }, 0);
+  };
+
+  const onDownAnywhere = (ev: Event) => {
+    if (pill && origin(ev) !== pill) hidePill();
+  };
+
   if (withBadge) {
     badge = createBadge(doc, {
       suggest: (r) => ports.suggest(r.word),
@@ -282,6 +436,9 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
   doc.addEventListener('submit', onSubmit, cap);
   doc.addEventListener('contextmenu', onContextMenu, cap);
   doc.addEventListener('click', onClick, cap);
+  doc.addEventListener('dblclick', onDblClick, cap);
+  doc.addEventListener('mouseup', onMouseUp, cap);
+  doc.addEventListener('mousedown', onDownAnywhere, cap);
 
   return {
     stop() {
@@ -293,6 +450,9 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
       doc.removeEventListener('submit', onSubmit, cap);
       doc.removeEventListener('contextmenu', onContextMenu, cap);
       doc.removeEventListener('click', onClick, cap);
+      doc.removeEventListener('dblclick', onDblClick, cap);
+      doc.removeEventListener('mouseup', onMouseUp, cap);
+      doc.removeEventListener('mousedown', onDownAnywhere, cap);
     },
   };
 }

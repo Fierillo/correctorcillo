@@ -16,6 +16,8 @@ Todo corre en el navegador: sin red, sin enviar lo que escribís.
 
 - **Ortografía** con diccionario `es_AR` y voseo (`tenés`, `mirá`). Las sugerencias se quedan con las palabras que se usan en el Río de la Plata, ordenadas por frecuencia en el corpus argentino («ahi» → «ahí», «ah»; nada de «phi»).
 - **Idioma** a elección en las opciones: Español (Rioplatense), el completo; Inglés (Estados Unidos) o Portugués (Brasil), con ortografía por Hunspell en WebAssembly más espacios, puntuación, palabra repetida y mayúscula.
+- **Sinónimos**: doble clic sobre una palabra y aparecen agrupados por sentido; un clic la reemplaza. Encuentra plurales y femeninos y los adapta («lindas» → «bonitas»). Local, con el tesauro de LibreOffice (`model/sinonimos.tsv.gz`).
+- **Reescribir con IA**: al seleccionar una frase aparece «✎ Reescribir» con tres tonos (más formal, más natural, más claro), «Otra versión» y «Reemplazar». Usa la IA integrada del navegador (Gemini Nano, Prompt API o Rewriter API): corre en la compu y el texto no sale. Funciona en Google Chrome 138 o más nuevo; Brave no la trae y la extensión lo avisa. El modelo se descarga una vez desde las opciones.
 - **Dos idiomas a la vez**: «Español (Rioplatense) + Inglés (Estados Unidos)» y «Portugués (Brasil) + Inglés (Estados Unidos)». Corrige en el idioma principal y no marca las palabras que existen en inglés («el meeting del deadline»).
 - **Gramática y estilo** al estilo LanguageTool (`src/reglas.ts`): más de 50 reglas con explicación, por ejemplo «haber si» → «a ver si», «e echo» → «he hecho», «habían muchas» → «había», dequeísmo y queísmo, tildes diacríticas («¿que?», «para mi.», «no se si»), contracciones («de el» → «del»), espacios y puntuación, mayúscula tras punto y redundancias («subir arriba»).
 - **Diccionario personal**: acepta flexiones (plurales y géneros) y las sugiere si escribís parecido.
@@ -112,3 +114,4 @@ Código bajo licencia [MIT](LICENSE).
   - `contexto.bin.gz`: bigramas de contexto.
   - `aperturas.tsv.gz`: dónde abre el ¿ o ¡, y abreviaturas (desde `spa-ar_web_2016_1M`, `spa-uy_web_2016_1M` y `spa_news_2024_1M`).
   - `comas.tsv.gz`: dónde falta o sobra una coma (desde `spa_news_2024_1M`).
+  - `sinonimos.tsv.gz`: tesauro OpenThesaurus en español de LibreOffice, LGPL 2.1 (ver `model/LICENSE-sinonimos.txt`); se regenera con `pnpm model:sinonimos model/sinonimos.tsv.gz th_es_v2.dat`.

@@ -1,5 +1,6 @@
 import { startCorrector, type Ports } from './controller';
 import type { Response } from './engine';
+import type { RewriteResult } from './ia';
 
 async function ask(msg: object): Promise<Response | { ok: boolean }> {
   try {
@@ -36,6 +37,16 @@ const ports: Ports = {
   },
   async disableRule(rule) {
     await ask({ type: 'disableRule', rule });
+  },
+  async synonyms(word) {
+    const res = (await ask({ type: 'synonyms', word })) as { ok: boolean; synonyms?: string[][] };
+    return res.ok && Array.isArray(res.synonyms) ? res.synonyms : [];
+  },
+  async rewrite(text, tone) {
+    const res = (await ask({ type: 'rewrite', text, tone })) as RewriteResult | { ok: false; error: string };
+    if (res.ok && 'text' in res) return res;
+    const error = !res.ok && (res.error === 'sin-ia' || res.error === 'descargar') ? res.error : 'fallo';
+    return { ok: false, error };
   },
 };
 

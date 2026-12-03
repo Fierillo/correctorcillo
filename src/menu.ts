@@ -185,3 +185,106 @@ function keepInView(el: HTMLElement, y: number): void {
   if (r.bottom > win.innerHeight && y - r.height - 8 >= 0) el.style.top = `${y - r.height - 8}px`;
   if (r.right > win.innerWidth) el.style.left = `${Math.max(8, win.innerWidth - r.width - 8)}px`;
 }
+
+// Tarjeta libre (sinónimos, reescribir): mismo aspecto y mismo cierre (Escape o clic afuera) que la de errores.
+export type CardApi = {
+  el: HTMLElement;
+  // Botón azul; keepOpen deja la tarjeta abierta (para pasos que cargan algo).
+  chip(text: string, action: () => void, keepOpen?: boolean): HTMLButtonElement;
+  action(text: string, action: () => void): void;
+  note(text: string, css?: Partial<CSSStyleDeclaration>): HTMLElement;
+  heading(text: string): void;
+  clear(): void;
+  close(): void;
+};
+
+export type CardOpts = { doc: Document; x: number; y: number; color: string; label: string; message?: string; build(card: CardApi): void };
+
+export function openCard(o: CardOpts): void {
+  closeMenu();
+  const { doc } = o;
+  const el = doc.createElement('div');
+  el.className = MENU_CLASS;
+  el.setAttribute('role', 'menu');
+  Object.assign(el.style, {
+    position: 'fixed', left: `${o.x}px`, top: `${o.y + 14}px`, zIndex: '2147483647', background: '#fff', color: '#202124',
+    border: '1px solid #dadce0', borderTop: `3px solid ${o.color}`, borderRadius: '8px', boxShadow: '0 4px 16px rgba(0,0,0,.18)',
+    padding: '8px 0 6px', width: '20rem', maxWidth: 'calc(100vw - 16px)', maxHeight: '60vh', overflow: 'auto',
+    font: '13px/1.4 system-ui,sans-serif', textAlign: 'left',
+  } satisfies Partial<CSSStyleDeclaration>);
+  el.addEventListener('mousedown', (e) => e.preventDefault());
+  const head = doc.createElement('div');
+  head.className = 'correctorcillo-cat';
+  head.textContent = o.label;
+  Object.assign(head.style, { padding: '0 12px', fontSize: '11px', fontWeight: '600', letterSpacing: '.04em', textTransform: 'uppercase', color: o.color });
+  const body = doc.createElement('div');
+  el.append(head, body);
+
+  const api: CardApi = {
+    el: body,
+    chip(text, action, keepOpen = false) {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = text;
+      Object.assign(b.style, { display: 'inline-block', margin: '2px 0 2px 12px', padding: '3px 10px', border: '0', borderRadius: '4px', background: '#1a73e8', color: '#fff', fontWeight: '600', cursor: 'pointer', font: 'inherit' });
+      b.style.fontWeight = '600';
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (!keepOpen) closeMenu();
+        action();
+      });
+      body.append(b);
+      return b;
+    },
+    action(text, action) {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.setAttribute('role', 'menuitem');
+      b.textContent = text;
+      Object.assign(b.style, { display: 'block', width: '100%', textAlign: 'left', padding: '4px 12px', border: '0', borderTop: '1px solid #e8eaed', marginTop: '6px', background: 'transparent', cursor: 'pointer', font: 'inherit', color: '#5f6368' });
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        closeMenu();
+        action();
+      });
+      body.append(b);
+    },
+    note(text, css = {}) {
+      const n = doc.createElement('div');
+      n.textContent = text;
+      Object.assign(n.style, { padding: '2px 12px 6px', color: '#3c4043', whiteSpace: 'pre-wrap' }, css);
+      body.append(n);
+      return n;
+    },
+    heading(text) {
+      const n = doc.createElement('div');
+      n.textContent = text;
+      Object.assign(n.style, { padding: '6px 12px 0', color: '#80868b', fontSize: '11px' });
+      body.append(n);
+    },
+    clear: () => body.replaceChildren(),
+    close: () => closeMenu(),
+  };
+  if (o.message) api.note(o.message);
+  o.build(api);
+  doc.body.append(el);
+  keepInView(el, o.y);
+
+  const onKey = (e: Event) => {
+    if ((e as KeyboardEvent).key === 'Escape') closeMenu();
+  };
+  const onDown = (e: Event) => {
+    if (el.contains(e.target as Node)) return;
+    closeMenu();
+  };
+  doc.addEventListener('keydown', onKey, true);
+  doc.addEventListener('mousedown', onDown, true);
+  open = {
+    el,
+    off: () => {
+      doc.removeEventListener('keydown', onKey, true);
+      doc.removeEventListener('mousedown', onDown, true);
+    },
+  };
+}

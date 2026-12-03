@@ -6,6 +6,7 @@ import {
 } from './prefs';
 import { ruleMessage } from './reglas';
 import { cleanLang, LANGS, type Lang } from './idioma';
+import { aiStatus, downloadModel } from './ia';
 import { openUserDict } from './userDict';
 
 export type Area = { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
@@ -92,6 +93,27 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     void area.set({ [LANG_KEY]: next }).then(() => say(`Idioma: ${LANGS[next].label}.`));
   });
 
+  // IA para reescribir: estado del modelo integrado del navegador y su descarga (necesita este clic).
+  const aiState = h('p', { className: 'ayuda', id: 'ia-estado' });
+  const aiBtn = h('button', { type: 'button', id: 'ia-descargar', textContent: 'Descargar modelo' });
+  const showAi = async () => {
+    const st = await aiStatus();
+    aiBtn.hidden = st !== 'downloadable';
+    aiState.textContent =
+      st === 'available' ? 'Lista: seleccioná una frase en cualquier campo y tocá «✎ Reescribir».'
+      : st === 'downloadable' ? 'Tu navegador tiene IA integrada, pero falta descargar el modelo (una sola vez, varios GB).'
+      : st === 'downloading' ? 'Descargando el modelo…'
+      : 'Este navegador no trae IA integrada. Reescribir funciona en Google Chrome 138 o más nuevo; Brave no la incluye. Lo demás (corrector y sinónimos) anda igual.';
+  };
+  aiBtn.addEventListener('click', () => {
+    aiBtn.disabled = true;
+    void downloadModel((pct) => (aiState.textContent = `Descargando el modelo… ${pct}%`))
+      .then(showAi)
+      .catch((err: unknown) => say(`No se pudo descargar el modelo: ${err instanceof Error ? err.message : String(err)}`, true))
+      .finally(() => (aiBtn.disabled = false));
+  });
+  void showAi().catch(() => undefined);
+
   const rulesOffList = h('ul');
   const ignoredList = h('ul');
 
@@ -165,6 +187,9 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
       section('idioma-sec', h('h2', { textContent: 'Idioma' }),
         h('div', { className: 'fila' }, langSelect),
         h('p', { className: 'ayuda', textContent: 'Español (Rioplatense) es el completo: ortografía, contexto, signos, comas y gramática. Inglés y portugués revisan ortografía, espacios y puntuación. Con «+ Inglés (Estados Unidos)» las palabras en inglés no se marcan como error.' }),
+      ),
+      section('ia', h('h2', { textContent: 'Reescribir con IA' }), aiState, h('div', { className: 'fila' }, aiBtn),
+        h('p', { className: 'ayuda', textContent: 'Usa la IA que trae el navegador y corre en tu compu: el texto no se manda a ningún servidor. Sinónimos: doble clic sobre una palabra.' }),
       ),
       section('palabras', wordTitle, addForm, filter, wordList),
       h('section', { id: 'aprendido' },

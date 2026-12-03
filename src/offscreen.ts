@@ -6,6 +6,8 @@ import { cleanLang, DICTS, LANGS, type Base, type Lang } from './idioma';
 import { loadModule } from 'hunspell-asm';
 import { parseComas } from './comas';
 import { parseOpeners } from './openers';
+import { rewrite, type Tone } from './ia';
+import { parseThesaurus, synonyms, type Thesaurus } from './sinonimos';
 
 async function load(): Promise<SpellEngine> {
   const [aff, dic] = await Promise.all([
@@ -93,10 +95,36 @@ function engineFor(lang: Lang): Promise<SpellEngine> {
   return e;
 }
 
+// Sinónimos: el tesauro se carga recién la primera vez que se piden.
+let thesaurus: Promise<Thesaurus> | undefined;
+const loadThesaurus = () =>
+  (thesaurus ??= (async () => {
+    const r = await fetch(chrome.runtime.getURL('model/sinonimos.tsv.gz'));
+    if (!r.ok || !r.body) throw new Error(`no se pudo leer el tesauro (${r.status})`);
+    return parseThesaurus(new TextDecoder().decode(await readBytes(r.body)));
+  })().catch((err: unknown) => {
+    thesaurus = undefined;
+    throw err;
+  }));
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (!msg || msg.target !== 'offscreen') return;
+  const lang = cleanLang(msg.lang);
+  if (msg.type === 'synonyms' && typeof msg.word === 'string') {
+    const word = msg.word;
+    // El tesauro es de español: en inglés o portugués solo no hay sinónimos.
+    if (LANGS[lang].bases[0] !== 'es') return void sendResponse({ ok: true, synonyms: [] });
+    void loadThesaurus()
+      .then((t) => sendResponse({ ok: true, synonyms: synonyms(t, word) }))
+      .catch((err: unknown) => sendResponse({ ok: false, error: String(err) }));
+    return true;
+  }
+  if (msg.type === 'rewrite' && typeof msg.text === 'string') {
+    void rewrite(msg.text, msg.tone as Tone, LANGS[lang].bases[0]).then(sendResponse);
+    return true;
+  }
   if (msg.type !== 'check' && msg.type !== 'suggest') return;
-  void engineFor(cleanLang(msg.lang))
+  void engineFor(lang)
     .then((engine) => handleRequest(engine, msg as Request))
     .then(sendResponse)
     .catch((err: unknown) => sendResponse({ ok: false, error: String(err) }));
