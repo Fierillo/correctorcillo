@@ -1,5 +1,6 @@
 import { startCorrector, type Ports } from './controller';
 import type { Response } from './engine';
+import type { RewriteResult } from './ia';
 
 async function ask(msg: object): Promise<Response | { ok: boolean }> {
   try {
@@ -31,6 +32,23 @@ const ports: Ports = {
   async observe(additions) {
     await ask({ type: 'observe', additions });
   },
+  async ignore(rule, word) {
+    await ask({ type: 'ignore', rule, word });
+  },
+  async disableRule(rule) {
+    await ask({ type: 'disableRule', rule });
+  },
+  async synonyms(word) {
+    const res = (await ask({ type: 'synonyms', word })) as { ok: boolean; synonyms?: string[][] };
+    return res.ok && Array.isArray(res.synonyms) ? res.synonyms : [];
+  },
+  async rewrite(text, tone) {
+    const res = (await ask({ type: 'rewrite', text, tone })) as RewriteResult | { ok: false; error: string; detail?: string };
+    if (res.ok && 'text' in res) return res;
+    const known = ['sin-ia', 'descargar', 'inventa'] as const;
+    const error = !res.ok && (known as readonly string[]).includes(res.error) ? (res.error as (typeof known)[number]) : 'fallo';
+    return { ok: false, error, detail: 'detail' in res ? res.detail : undefined };
+  },
 };
 
-startCorrector(document, ports);
+startCorrector(document, ports, undefined, true);

@@ -42,7 +42,7 @@ describe('menú de sugerencias', () => {
     expect(document.querySelector('.correctorcillo-menu')).toBeNull();
   });
 
-  it('sobre un error, muestra "Agregar al diccionario" primero (no se corta abajo de la pantalla) y después las sugerencias', () => {
+  it('sobre un error, muestra la categoría y la explicación, las sugerencias y al final "Agregar al diccionario"', () => {
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 20 });
     const opened = openMenu({
       event: ev,
@@ -55,7 +55,9 @@ describe('menú de sugerencias', () => {
     expect(ev.defaultPrevented).toBe(true);
     const menu = document.querySelector('.correctorcillo-menu')!;
     const items = [...menu.querySelectorAll('button')].map((b) => b.textContent);
-    expect(items).toEqual(['Agregar al diccionario', 'cómo', 'como', 'cm']);
+    expect(items).toEqual(['cómo', 'como', 'cm', 'Agregar al diccionario']);
+    expect(menu.querySelector('.correctorcillo-cat')!.textContent).toBe('Ortografía');
+    expect(menu.querySelector('.correctorcillo-msg')!.textContent).toBe('Posible error ortográfico.');
   });
 
   it('elegir una sugerencia llama el callback con esa palabra y cierra el menú', () => {
@@ -99,7 +101,7 @@ describe('menú de sugerencias', () => {
 });
 
 describe('menú de un error de contexto', () => {
-  it('muestra «No marcar acá» primero, sin «Agregar al diccionario», y después las sugerencias', () => {
+  it('muestra las sugerencias y «No marcar acá», sin «Agregar al diccionario»', () => {
     const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
     const onAdd = vi.fn();
     openMenu({
@@ -110,8 +112,8 @@ describe('menú de un error de contexto', () => {
       onAdd,
     });
     const items = [...document.querySelectorAll<HTMLButtonElement>('.correctorcillo-menu button')];
-    expect(items.map((b) => b.textContent)).toEqual(['No marcar acá', 'pasó', 'paso']);
-    items[0].click();
+    expect(items.map((b) => b.textContent)).toEqual(['pasó', 'paso', 'No marcar acá']);
+    items.at(-1)!.click();
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });
@@ -169,5 +171,29 @@ describe('menú de una coma faltante o sobrante', () => {
 
   it('la sobrante ofrece solo quitarla', () => {
     expect(open(', ', ' ').items.map((b) => b.textContent)).toEqual(['Quitar coma']);
+  });
+});
+
+describe('tarjeta de una regla de gramática', () => {
+  it('muestra «Gramática», la explicación, la corrección y las opciones de ignorar o desactivar la regla', () => {
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const onIgnore = vi.fn();
+    const onDisableRule = vi.fn();
+    openMenu({
+      event: ev,
+      error: { word: 'haber', start: 0, end: 5, kind: 'grammar', rule: 'HABER_SI', message: '«A ver» va separado.', suggestions: ['a ver'] },
+      suggestions: ['a ver'],
+      onSuggest: () => {},
+      onAdd: () => {},
+      onIgnore,
+      onDisableRule,
+    });
+    const menu = document.querySelector('.correctorcillo-menu')!;
+    expect(menu.querySelector('.correctorcillo-cat')!.textContent).toBe('Gramática');
+    expect(menu.querySelector('.correctorcillo-msg')!.textContent).toBe('«A ver» va separado.');
+    const items = [...menu.querySelectorAll<HTMLButtonElement>('button')];
+    expect(items.map((b) => b.textContent)).toEqual(['a ver', 'Ignorar acá', 'Desactivar esta regla']);
+    items[2].click();
+    expect(onDisableRule).toHaveBeenCalledTimes(1);
   });
 });

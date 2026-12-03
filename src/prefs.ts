@@ -7,6 +7,10 @@ import { VALID } from './userDict';
 
 export const WORDS_KEY = 'userWords';
 export const LEARNED_KEY = 'learned';
+// Reglas de gramática apagadas y casos ignorados («REGLA|texto»).
+export const RULES_OFF_KEY = 'reglasApagadas';
+export const IGNORED_KEY = 'reglasIgnoradas';
+export const LANG_KEY = 'idioma';
 export const FORMAT_VERSION = 2;
 const VERSIONS = new Set([undefined, 1, 2]);
 

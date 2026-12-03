@@ -31,7 +31,7 @@ describe('content script: qué revisa y cuándo pinta', () => {
       <input id="pw" type="password">
       <input id="em" type="email">
       <textarea id="ro" readonly></textarea>
-      <textarea id="code" spellcheck="false"></textarea>
+      <div class="cm-editor"><textarea id="code"></textarea></div>
       <p id="sent">mensaje enviado</p>
     `;
     const p = ports([{ word: 'cmo', start: 0, end: 3 }]);
@@ -368,7 +368,7 @@ describe('contexto y aprendizaje desde el menú', () => {
   it('un error de contexto ofrece sus propias sugerencias, sin pedir otras al corrector', async () => {
     const { ta, p, c } = await setup('y que pazo con', [ctx]);
     const items = await openAt(ta, 8);
-    expect(items.map((b) => b.textContent)).toEqual(['No marcar acá', 'pasó', 'paso']);
+    expect(items.map((b) => b.textContent)).toEqual(['pasó', 'paso', 'No marcar acá']);
     expect(p.suggest).not.toHaveBeenCalled();
     c.stop();
   });
@@ -394,7 +394,7 @@ describe('contexto y aprendizaje desde el menú', () => {
     const { ta, p, c } = await setup('y que pazo con', [ctx]);
     const items = await openAt(ta, 8);
     p.check.mockClear();
-    items[0].click();
+    items.at(-1)!.click();
     await vi.advanceTimersByTimeAsync(300);
     expect(p.accept).toHaveBeenCalledWith('que', 'pazo');
     expect(p.addWord).not.toHaveBeenCalled();
@@ -439,7 +439,7 @@ describe('contexto y aprendizaje desde el menú', () => {
   it('un error común con sugerencia aprendida la muestra primero, antes que las del corrector', async () => {
     const { ta, c } = await setup('la cmo', [{ word: 'cmo', start: 3, end: 6, suggestions: ['como'] }]);
     const items = await openAt(ta, 4);
-    expect(items.map((b) => b.textContent)).toEqual(['Agregar al diccionario', 'como', 'cómo']);
+    expect(items.map((b) => b.textContent)).toEqual(['como', 'cómo', 'Agregar al diccionario']);
     c.stop();
   });
 });

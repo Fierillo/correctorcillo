@@ -156,3 +156,75 @@ describe('página de opciones', () => {
     expect(status()).toMatch(/bigrama/i);
   });
 });
+
+describe('editar una palabra de mi diccionario', () => {
+  it('se cambia ahí mismo y se guarda; no acepta inválidas ni repetidas', async () => {
+    const store: Record<string, unknown> = { userWords: ['Fierilo', 'sats'] };
+    const area = { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) };
+    document.body.innerHTML = '';
+    await startOptions(document, area, { confirm: () => true, download: () => {} });
+    const li = () => [...document.querySelectorAll('#palabras li')].find((l) => l.textContent?.includes('Fierilo'))!;
+    (li().querySelector('.editar') as HTMLButtonElement).click();
+    const input = document.querySelector<HTMLInputElement>('#palabras .edicion')!;
+    input.value = 'sats';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(document.querySelector('.estado')!.textContent).toContain('ya está');
+    input.value = 'Fierillo';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(store.userWords).toEqual(['Fierillo', 'sats']);
+    expect(document.querySelector('#palabras h2')!.textContent).toBe('Mi diccionario (2 palabras)');
+  });
+});
+
+describe('mi diccionario con muchas palabras', () => {
+  it('muestra de a 10, pasa de página y busca', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => `palabra${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`);
+    const store: Record<string, unknown> = { userWords: many };
+    const area = { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) };
+    document.body.innerHTML = '';
+    await startOptions(document, area, { confirm: () => true, download: () => {} });
+    const items = () => document.querySelectorAll('#palabras ul li').length;
+    expect(items()).toBe(10);
+    expect(document.querySelector('#pagina')!.textContent).toContain('1–10 de 45');
+    for (let i = 0; i < 4; i++) (document.querySelector('#siguiente') as HTMLButtonElement).click();
+    expect(items()).toBe(5);
+    expect((document.querySelector('#siguiente') as HTMLButtonElement).disabled).toBe(true);
+    const f = document.querySelector<HTMLInputElement>('#filtro')!;
+    f.value = 'palabraab';
+    f.dispatchEvent(new Event('input'));
+    expect(items()).toBe(1);
+    expect((document.querySelector('.paginas') as HTMLElement).hidden).toBe(true);
+    f.value = 'zzz';
+    f.dispatchEvent(new Event('input'));
+    expect(document.querySelector('#palabras ul')!.textContent).toContain('No hay palabras con «zzz»');
+  });
+});
+
+describe('borrar varias palabras a la vez', () => {
+  it('se marcan (también todas las de la página), se confirma y se borran juntas', async () => {
+    const many = Array.from({ length: 15 }, (_, i) => `palabra${String.fromCharCode(97 + i)}`);
+    const store: Record<string, unknown> = { userWords: many };
+    const area = { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) };
+    const confirm = vi.fn(() => true);
+    document.body.innerHTML = '';
+    await startOptions(document, area, { confirm, download: () => {} });
+    const del = () => document.querySelector<HTMLButtonElement>('#borrar-seleccionadas')!;
+    expect(del().disabled).toBe(true);
+    const all = document.querySelector<HTMLInputElement>('#todas')!;
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+    expect(del().textContent).toBe('Borrar seleccionadas (10)');
+    (document.querySelector('#siguiente') as HTMLButtonElement).click();
+    const box = document.querySelector<HTMLInputElement>('#palabras li .marca')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    expect(del().textContent).toBe('Borrar seleccionadas (11)');
+    del().click();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('¿Borrar 11 palabras'));
+    expect(store.userWords).toEqual(['palabral', 'palabram', 'palabran', 'palabrao']);
+    expect(document.querySelector('.estado')!.textContent).toBe('Borradas 11 palabras.');
+  });
+});

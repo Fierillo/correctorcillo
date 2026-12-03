@@ -23,7 +23,8 @@ export function replaceInField(host: Element, start: number, expected: string, s
   const range = doc.createRange();
   range.setStart(pts.start.node, pts.start.offset);
   range.setEnd(pts.end.node, pts.end.offset);
-  const sel = doc.defaultView?.getSelection();
+  const root = host.getRootNode() as ShadowRoot & { getSelection?: () => Selection | null };
+  const sel = root.getSelection?.() ?? doc.defaultView?.getSelection();
   if (!sel) return false;
   sel.removeAllRanges();
   sel.addRange(range);

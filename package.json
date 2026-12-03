@@ -1,6 +1,6 @@
 {
   "name": "correctorcillo",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Corrector ortográfico en español para Brave, local y sin red",
@@ -10,6 +10,7 @@
     "lint": "oxlint src test scripts",
     "build": "node build.mjs",
     "model:aperturas": "esbuild scripts/aperturas-cli.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/aperturas.mjs && node --max-old-space-size=8192 node_modules/.cache/aperturas.mjs",
+    "model:sinonimos": "esbuild scripts/sinonimos-cli.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/sinonimos.mjs && node node_modules/.cache/sinonimos.mjs",
     "model:comas": "esbuild scripts/comas-cli.ts --bundle --platform=node --format=esm --log-level=warning --outfile=node_modules/.cache/comas.mjs && node --max-old-space-size=8192 node_modules/.cache/comas.mjs"
   },
   "devDependencies": {
@@ -21,6 +22,7 @@
     "vitest": "^5.1.0"
   },
   "dependencies": {
+    "hunspell-asm": "4.0.2",
     "nspell": "^2.1.5"
   }
 }
