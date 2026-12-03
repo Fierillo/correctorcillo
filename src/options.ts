@@ -7,7 +7,7 @@ import {
 import { ruleMessage } from './reglas';
 import { cleanLang, LANGS, type Lang } from './idioma';
 import { aiStatus, downloadModel } from './ia';
-import { openUserDict } from './userDict';
+import { openUserDict, VALID } from './userDict';
 
 export type Area = { get(key: string): Promise<Record<string, unknown>>; set(items: Record<string, unknown>): Promise<void> };
 export type Deps = { confirm(msg: string): boolean; download(name: string, json: string): void };
@@ -61,15 +61,68 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     return h('li', {}, h('span', { className: 'texto', textContent: text }), del);
   };
 
+  // Una palabra de mi diccionario: se puede editar ahí mismo (Enter guarda, Escape cancela) o borrar.
+  const wordItem = (w: string) => {
+    const li = item(w, () => void saveWords((ws) => removeWord(ws, w)).then(() => say(`Borrada «${w}».`)));
+    const edit = h('button', { type: 'button', textContent: 'Editar', className: 'borrar editar' });
+    edit.setAttribute('aria-label', `Editar «${w}»`);
+    li.lastElementChild!.before(edit);
+    edit.addEventListener('click', () => {
+      const input = h('input', { type: 'text', value: w, className: 'edicion', autocomplete: 'off' });
+      input.setAttribute('aria-label', `Nuevo texto para «${w}»`);
+      const ok = h('button', { type: 'button', textContent: 'Guardar', className: 'borrar' });
+      const cancel = h('button', { type: 'button', textContent: 'Cancelar', className: 'borrar' });
+      const save = () =>
+        void (async () => {
+          const next = input.value.trim();
+          if (next === w) return render();
+          if (!VALID.test(next)) return say(`«${next}» no es una palabra (solo letras, sin espacios).`, true);
+          const current = await readWords();
+          if (current.includes(next)) return say(`«${next}» ya está en tu diccionario.`, true);
+          await saveWords((ws) => ws.map((x) => (x === w ? next : x)));
+          say(`Cambiada «${w}» por «${next}».`);
+        })();
+      ok.addEventListener('click', save);
+      cancel.addEventListener('click', () => render());
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') save();
+        if (e.key === 'Escape') render();
+      });
+      li.replaceChildren(input, h('span', { className: 'acciones' }, ok, cancel));
+      input.focus();
+      input.select();
+    });
+    li.append(h('span', { className: 'acciones' }, edit, li.lastElementChild!));
+    return li;
+  };
+
   // Mis palabras
-  const filter = h('input', { type: 'search', id: 'filtro', placeholder: 'Filtrar…' });
-  filter.setAttribute('aria-label', 'Filtrar mis palabras');
+  const filter = h('input', { type: 'search', id: 'filtro', placeholder: '🔍 Buscar palabra…' });
+  filter.setAttribute('aria-label', 'Buscar en mi diccionario');
+  // De a 20 por página: con cientos de palabras la lista se vuelve imposible.
+  const PER_PAGE = 20;
+  let page = 0;
+  const prevBtn = h('button', { type: 'button', id: 'anterior', textContent: '← Anterior' });
+  const nextBtn = h('button', { type: 'button', id: 'siguiente', textContent: 'Siguiente →' });
+  const pageInfo = h('span', { id: 'pagina', className: 'ayuda' });
+  const pager = h('div', { className: 'fila paginas' }, prevBtn, pageInfo, nextBtn);
+  prevBtn.addEventListener('click', () => {
+    page--;
+    render();
+  });
+  nextBtn.addEventListener('click', () => {
+    page++;
+    render();
+  });
   const newWord = h('input', { type: 'text', id: 'nueva', placeholder: 'Palabra nueva', autocomplete: 'off' });
   newWord.setAttribute('aria-label', 'Palabra nueva');
   const addForm = h('form', { className: 'fila' }, newWord, h('button', { type: 'submit', textContent: 'Agregar' }));
   const wordList = h('ul');
   const wordTitle = h('h2');
-  filter.addEventListener('input', () => render());
+  filter.addEventListener('input', () => {
+    page = 0;
+    render();
+  });
   addForm.addEventListener('submit', (ev) => {
     ev.preventDefault();
     void (async () => {
@@ -184,6 +237,7 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     h('main', {},
       h('h1', { textContent: 'Correctorcillo' }),
       status,
+      section('palabras', wordTitle, addForm, filter, wordList, pager),
       section('idioma-sec', h('h2', { textContent: 'Idioma' }),
         h('div', { className: 'fila' }, langSelect),
         h('p', { className: 'ayuda', textContent: 'Español (Rioplatense) es el completo: ortografía, contexto, signos, comas y gramática. Inglés y portugués revisan ortografía, espacios y puntuación. Con «+ Inglés (Estados Unidos)» las palabras en inglés no se marcan como error.' }),
@@ -191,7 +245,6 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
       section('ia', h('h2', { textContent: 'Reescribir con IA' }), aiState, h('div', { className: 'fila' }, aiBtn),
         h('p', { className: 'ayuda', textContent: 'Usa la IA que trae el navegador y corre en tu compu: el texto no se manda a ningún servidor. Sinónimos: doble clic sobre una palabra.' }),
       ),
-      section('palabras', wordTitle, addForm, filter, wordList),
       h('section', { id: 'aprendido' },
         h('h2', { textContent: 'Aprendido por contexto' }),
         section('correcciones', h('h3', { textContent: 'Correcciones' }), h('p', { className: 'ayuda', textContent: 'Se marcan siempre con tu corrección primero.' }), fixList),
@@ -215,8 +268,18 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
 
   function render() {
     const shown = listWords(words, filter.value);
-    wordTitle.textContent = `Mis palabras (${words.length})`;
-    wordList.replaceChildren(...shown.map((w) => item(w, () => void saveWords((ws) => removeWord(ws, w)))));
+    wordTitle.textContent = `Mi diccionario (${words.length} ${words.length === 1 ? 'palabra' : 'palabras'})`;
+    const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
+    page = Math.min(Math.max(page, 0), pages - 1);
+    const from = page * PER_PAGE;
+    wordList.replaceChildren(...shown.slice(from, from + PER_PAGE).map(wordItem));
+    prevBtn.disabled = page === 0;
+    nextBtn.disabled = page >= pages - 1;
+    pager.hidden = shown.length <= PER_PAGE;
+    pageInfo.textContent = shown.length
+      ? `${from + 1}–${Math.min(from + PER_PAGE, shown.length)} de ${shown.length}${filter.value.trim() ? ' encontradas' : ''} · página ${page + 1} de ${pages}`
+      : '';
+    if (!shown.length && filter.value.trim()) wordList.replaceChildren(h('li', {}, h('span', { className: 'ayuda', textContent: `No hay palabras con «${filter.value.trim()}».` })));
     const fixes = Object.entries(learned.fixes).map(([k, c]) => [k, describeFix(k, c)] as const).sort((a, b) => a[1].localeCompare(b[1], 'es'));
     fixList.replaceChildren(...fixes.map(([k, text]) => item(text, () => void saveLearned((l) => removeFix(l, k)))));
     const accepted = [...learned.accepted].sort((a, b) => describePair(a).localeCompare(describePair(b), 'es'));

@@ -21,6 +21,9 @@
   select { font: inherit; color: inherit; background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; padding: .35rem .6rem; }
   input[type=text], input[type=search] { font: inherit; color: inherit; background: transparent; border: 1px solid var(--borde); border-radius: 6px; padding: .35rem .6rem; }
   #filtro { width: 100%; box-sizing: border-box; margin: .25rem 0 .5rem; }
+  .paginas { justify-content: space-between; }
+  #palabras ul { max-height: none; }
+  button:disabled { opacity: .45; cursor: default; }
   button, .boton { font: inherit; color: inherit; background: var(--boton); border: 1px solid var(--borde); border-radius: 6px; padding: .3rem .8rem; cursor: pointer; }
   .boton input { display: none; }
   .peligro { color: var(--peligro); border-color: var(--peligro); }
@@ -29,6 +32,8 @@
   li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .3rem .75rem; border-bottom: 1px solid var(--borde); }
   li:last-child { border-bottom: 0; }
   .borrar { padding: .1rem .6rem; font-size: .85rem; }
+  .acciones { display: flex; gap: .35rem; }
+  .edicion { flex: 1; min-width: 0; }
 </style>
 <body>
 <script src="options.js"></script>

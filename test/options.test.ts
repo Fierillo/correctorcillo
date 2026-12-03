@@ -156,3 +156,49 @@ describe('página de opciones', () => {
     expect(status()).toMatch(/bigrama/i);
   });
 });
+
+describe('editar una palabra de mi diccionario', () => {
+  it('se cambia ahí mismo y se guarda; no acepta inválidas ni repetidas', async () => {
+    const store: Record<string, unknown> = { userWords: ['Fierilo', 'sats'] };
+    const area = { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) };
+    document.body.innerHTML = '';
+    await startOptions(document, area, { confirm: () => true, download: () => {} });
+    const li = () => [...document.querySelectorAll('#palabras li')].find((l) => l.textContent?.includes('Fierilo'))!;
+    (li().querySelector('.editar') as HTMLButtonElement).click();
+    const input = document.querySelector<HTMLInputElement>('#palabras .edicion')!;
+    input.value = 'sats';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(document.querySelector('.estado')!.textContent).toContain('ya está');
+    input.value = 'Fierillo';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(store.userWords).toEqual(['Fierillo', 'sats']);
+    expect(document.querySelector('#palabras h2')!.textContent).toBe('Mi diccionario (2 palabras)');
+  });
+});
+
+describe('mi diccionario con muchas palabras', () => {
+  it('muestra de a 20, pasa de página y busca', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => `palabra${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}`);
+    const store: Record<string, unknown> = { userWords: many };
+    const area = { get: async (k: string) => ({ [k]: store[k] }), set: async (o: Record<string, unknown>) => void Object.assign(store, o) };
+    document.body.innerHTML = '';
+    await startOptions(document, area, { confirm: () => true, download: () => {} });
+    const items = () => document.querySelectorAll('#palabras ul li').length;
+    expect(items()).toBe(20);
+    expect(document.querySelector('#pagina')!.textContent).toContain('1–20 de 45');
+    (document.querySelector('#siguiente') as HTMLButtonElement).click();
+    (document.querySelector('#siguiente') as HTMLButtonElement).click();
+    expect(items()).toBe(5);
+    expect((document.querySelector('#siguiente') as HTMLButtonElement).disabled).toBe(true);
+    const f = document.querySelector<HTMLInputElement>('#filtro')!;
+    f.value = 'palabraab';
+    f.dispatchEvent(new Event('input'));
+    expect(items()).toBe(1);
+    expect((document.querySelector('.paginas') as HTMLElement).hidden).toBe(true);
+    f.value = 'zzz';
+    f.dispatchEvent(new Event('input'));
+    expect(document.querySelector('#palabras ul')!.textContent).toContain('No hay palabras con «zzz»');
+  });
+});
