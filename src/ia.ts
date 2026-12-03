@@ -4,7 +4,10 @@
 import type { Base } from './idioma';
 
 export type Tone = 'formal' | 'natural' | 'claro';
-export type RewriteResult = { ok: true; text: string } | { ok: false; error: 'sin-ia' | 'descargar' | 'fallo'; detail?: string };
+export type RewriteError = 'sin-ia' | 'descargar' | 'fallo' | 'inventa';
+export type RewriteResult = { ok: true; text: string } | { ok: false; error: RewriteError; detail?: string };
+// Pedido estricto: palabras prohibidas (inventadas en un intento anterior) y menos creatividad.
+export type Strict = { avoid: string[] };
 
 type Avail = 'unavailable' | 'downloadable' | 'downloading' | 'available';
 type Session = { prompt(text: string): Promise<string>; rewrite?(text: string, o?: object): Promise<string>; destroy(): void };
@@ -23,11 +26,14 @@ const VARIANT: Record<Base, string> = {
   pt: 'Escreva em português do Brasil.',
 };
 
-export function systemPrompt(tone: Tone, lang: Base): string {
+export function systemPrompt(tone: Tone, lang: Base, strict?: Strict): string {
   return [
     `Sos un corrector de estilo. Reescribí el texto que te pasen ${ASK[tone]}.`,
     'Mantené el significado, los datos, los nombres y el mismo idioma del texto. Corregí ortografía y gramática.',
     VARIANT[lang],
+    'Usá solo palabras reales que estén en el diccionario. No inventes palabras, no mezcles dos palabras en una ni crees juegos de palabras.',
+    'Si no sabés cómo mejorar una parte, dejala igual.',
+    ...(strict?.avoid.length ? [`Estas palabras NO existen y no las podés usar: ${strict.avoid.join(', ')}.`] : []),
     'Respondé solo con el texto reescrito: sin comillas, sin títulos y sin explicaciones.',
   ].join(' ');
 }
@@ -40,7 +46,7 @@ export function cleanOutput(out: string): string {
 }
 
 // La Prompt API todavía no acepta todos los idiomas declarados: si el nuestro no está, se pide sin declararlo.
-async function promptApi(LM: Factory, text: string, tone: Tone, lang: Base): Promise<RewriteResult | null> {
+async function promptApi(LM: Factory, text: string, tone: Tone, lang: Base, strict?: Strict): Promise<RewriteResult | null> {
   const typed = { expectedInputs: [{ type: 'text', languages: [lang] }], expectedOutputs: [{ type: 'text', languages: [lang] }] };
   let opts: object = typed;
   let a = await LM.availability(typed).catch(() => 'unavailable' as Avail);
@@ -50,7 +56,11 @@ async function promptApi(LM: Factory, text: string, tone: Tone, lang: Base): Pro
   }
   if (a === 'unavailable') return null;
   if (a !== 'available') return { ok: false, error: 'descargar' };
-  const s = await LM.create({ ...opts, initialPrompts: [{ role: 'system', content: systemPrompt(tone, lang) }] });
+  const initialPrompts = [{ role: 'system', content: systemPrompt(tone, lang, strict) }];
+  // En el reintento, menos azar: así no vuelve a "crear" palabras. Si el navegador no acepta los parámetros, sin ellos.
+  const s = strict
+    ? await LM.create({ ...opts, initialPrompts, temperature: 0.2, topK: 3 }).catch(() => LM.create({ ...opts, initialPrompts }))
+    : await LM.create({ ...opts, initialPrompts });
   try {
     return { ok: true, text: cleanOutput(await s.prompt(text)) };
   } finally {
@@ -58,14 +68,14 @@ async function promptApi(LM: Factory, text: string, tone: Tone, lang: Base): Pro
   }
 }
 
-async function rewriterApi(RW: NonNullable<AIGlobals['Rewriter']>, text: string, tone: Tone, lang: Base): Promise<RewriteResult | null> {
+async function rewriterApi(RW: NonNullable<AIGlobals['Rewriter']>, text: string, tone: Tone, lang: Base, strict?: Strict): Promise<RewriteResult | null> {
   const opts = {
     tone: tone === 'formal' ? 'more-formal' : tone === 'natural' ? 'more-casual' : 'as-is',
     format: 'plain-text',
     length: tone === 'claro' ? 'shorter' : 'as-is',
     expectedInputLanguages: [lang],
     outputLanguage: lang,
-    sharedContext: systemPrompt(tone, lang),
+    sharedContext: systemPrompt(tone, lang, strict),
   };
   const a = await RW.availability(opts).catch(() => 'unavailable' as Avail);
   if (a === 'unavailable') return null;
@@ -78,14 +88,14 @@ async function rewriterApi(RW: NonNullable<AIGlobals['Rewriter']>, text: string,
   }
 }
 
-export async function rewrite(text: string, tone: Tone, lang: Base, g: AIGlobals = globalThis as AIGlobals): Promise<RewriteResult> {
+export async function rewrite(text: string, tone: Tone, lang: Base, g: AIGlobals = globalThis as AIGlobals, strict?: Strict): Promise<RewriteResult> {
   try {
     if (g.LanguageModel) {
-      const r = await promptApi(g.LanguageModel, text, tone, lang);
+      const r = await promptApi(g.LanguageModel, text, tone, lang, strict);
       if (r) return r;
     }
     if (g.Rewriter) {
-      const r = await rewriterApi(g.Rewriter, text, tone, lang);
+      const r = await rewriterApi(g.Rewriter, text, tone, lang, strict);
       if (r) return r;
     }
     return { ok: false, error: 'sin-ia' };
@@ -114,7 +124,30 @@ export async function downloadModel(onProgress: (pct: number) => void, g: AIGlob
   return true;
 }
 
-export const REWRITE_ERRORS: Record<'sin-ia' | 'descargar' | 'fallo', string> = {
+// La IA no puede inventar palabras: cada versión pasa por el corrector. Las que no existen (y no estaban
+// en el texto original, como nombres propios) se prohíben y se vuelve a pedir; tras 3 intentos, no se muestra.
+export async function rewriteChecked(
+  text: string,
+  tone: Tone,
+  lang: Base,
+  invented: (out: string) => string[],
+  g: AIGlobals = globalThis as AIGlobals,
+  tries = 3,
+): Promise<RewriteResult> {
+  const before = new Set((text.match(/[\p{L}\p{M}'’]+/gu) ?? []).map((w) => w.toLowerCase()));
+  const avoid = new Set<string>();
+  for (let i = 0; i < tries; i++) {
+    const res = await rewrite(text, tone, lang, g, i ? { avoid: [...avoid] } : undefined);
+    if (!res.ok) return res;
+    const bad = invented(res.text).filter((w) => !before.has(w.toLowerCase()));
+    if (!bad.length) return res;
+    bad.forEach((w) => avoid.add(w));
+  }
+  return { ok: false, error: 'inventa', detail: [...avoid].join(', ') };
+}
+
+export const REWRITE_ERRORS: Record<RewriteError, string> = {
+  inventa: 'La IA propuso palabras que no existen, así que no la muestro. Probá con otro tono.',
   'sin-ia': 'Este navegador no trae IA integrada. Reescribir funciona en Google Chrome 138 o más nuevo (Brave no la incluye).',
   descargar: 'Falta descargar el modelo de IA: abrí las opciones de Correctorcillo y tocá «Descargar modelo».',
   fallo: 'No se pudo reescribir el texto.',

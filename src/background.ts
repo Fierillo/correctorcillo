@@ -135,7 +135,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if ((msg.type === 'synonyms' && typeof msg.word === 'string') || (msg.type === 'rewrite' && typeof msg.text === 'string')) {
     void (async () => {
       await ensureOffscreen();
-      sendResponse(await chrome.runtime.sendMessage({ target: 'offscreen', type: msg.type, word: msg.word, text: msg.text, tone: msg.tone, lang: await lang }));
+      sendResponse(
+        await chrome.runtime.sendMessage({ target: 'offscreen', type: msg.type, word: msg.word, text: msg.text, tone: msg.tone, lang: await lang, userWords: await userWords }),
+      );
     })().catch((err: unknown) => sendResponse({ ok: false, error: 'fallo', detail: String(err) }));
     return true;
   }

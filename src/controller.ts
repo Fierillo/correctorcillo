@@ -368,7 +368,9 @@ export function startCorrector(doc: Document, ports: Ports, painter: Painter = c
           void ports.rewrite!(original, tone).then((res) => {
             c.clear();
             if (!res.ok) {
-              c.note(REWRITE_ERRORS[res.error], { color: '#b3261e' });
+              const why = res.error === 'inventa' && res.detail ? ` (inventó: ${res.detail})` : '';
+              c.note(REWRITE_ERRORS[res.error] + why, { color: '#b3261e' });
+              for (const [t, label] of tones) c.chip(label, () => run(t), true);
               return;
             }
             c.note(res.text, { background: '#f8f9fa', borderLeft: '3px solid #7b1fa2', margin: '4px 12px', padding: '6px 8px' });

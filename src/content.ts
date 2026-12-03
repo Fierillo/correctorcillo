@@ -43,10 +43,11 @@ const ports: Ports = {
     return res.ok && Array.isArray(res.synonyms) ? res.synonyms : [];
   },
   async rewrite(text, tone) {
-    const res = (await ask({ type: 'rewrite', text, tone })) as RewriteResult | { ok: false; error: string };
+    const res = (await ask({ type: 'rewrite', text, tone })) as RewriteResult | { ok: false; error: string; detail?: string };
     if (res.ok && 'text' in res) return res;
-    const error = !res.ok && (res.error === 'sin-ia' || res.error === 'descargar') ? res.error : 'fallo';
-    return { ok: false, error };
+    const known = ['sin-ia', 'descargar', 'inventa'] as const;
+    const error = !res.ok && (known as readonly string[]).includes(res.error) ? (res.error as (typeof known)[number]) : 'fallo';
+    return { ok: false, error, detail: 'detail' in res ? res.detail : undefined };
   },
 };
 

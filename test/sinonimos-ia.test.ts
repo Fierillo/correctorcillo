@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { wordAround } from '../src/controller';
-import { cleanOutput, rewrite, systemPrompt, type AIGlobals } from '../src/ia';
+import { cleanOutput, rewrite, rewriteChecked, systemPrompt, type AIGlobals } from '../src/ia';
 import { encodeThesaurus, parseMyThes, parseThesaurus, synonyms } from '../src/sinonimos';
 
 const DAT = `UTF-8
@@ -77,5 +77,42 @@ describe('reescribir con IA', () => {
   it('limpia prefijos y comillas que agrega el modelo', () => {
     expect(cleanOutput('Texto reescrito: "Hola."')).toBe('Hola.');
     expect(systemPrompt('claro', 'pt')).toContain('português do Brasil');
+  });
+});
+
+describe('la IA no inventa palabras', () => {
+  // Fake: devuelve en orden las versiones de la lista y guarda la consigna de cada intento.
+  const scripted = (outs: string[]) => {
+    const prompts: string[] = [];
+    const g: AIGlobals = {
+      LanguageModel: {
+        availability: async () => 'available',
+        create: async (o?: object) => {
+          prompts.push((o as { initialPrompts: Array<{ content: string }> }).initialPrompts[0]!.content);
+          const out = outs.shift()!;
+          return { prompt: async () => out, destroy() {} };
+        },
+      },
+    };
+    return { g, prompts };
+  };
+  const DICT = new Set(['un', 'buen', 'sinónimo', 'qué', 'barbaridad', 'hola', 'juan']);
+  const invented = (out: string) => (out.match(/[\p{L}]+/gu) ?? []).filter((w) => !DICT.has(w.toLowerCase()));
+
+  it('si inventa, vuelve a pedir prohibiendo esa palabra y devuelve la versión limpia', async () => {
+    const { g, prompts } = scripted(['¿Un buenónimo? ¡Qué barbaridad!', '¿Un buen sinónimo? ¡Qué barbaridad!']);
+    expect(await rewriteChecked('un buen sinonimo, que barbaridad', 'natural', 'es', invented, g)).toEqual({ ok: true, text: '¿Un buen sinónimo? ¡Qué barbaridad!' });
+    expect(prompts[0]).toContain('No inventes palabras');
+    expect(prompts[1]).toContain('buenónimo');
+  });
+
+  it('tras tres intentos inventando, no muestra nada y dice qué inventó', async () => {
+    const { g } = scripted(['Un buenónimo', 'Un malónimo', 'Un regulónimo']);
+    expect(await rewriteChecked('un buen sinonimo', 'formal', 'es', invented, g)).toEqual({ ok: false, error: 'inventa', detail: 'buenónimo, malónimo, regulónimo' });
+  });
+
+  it('las palabras que ya estaban en el original (nombres) no cuentan como inventadas', async () => {
+    const { g } = scripted(['Hola Fierillo']);
+    expect(await rewriteChecked('hola Fierillo', 'formal', 'es', invented, g)).toEqual({ ok: true, text: 'Hola Fierillo' });
   });
 });

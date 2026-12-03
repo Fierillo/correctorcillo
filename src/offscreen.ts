@@ -6,7 +6,7 @@ import { cleanLang, DICTS, LANGS, type Base, type Lang } from './idioma';
 import { loadModule } from 'hunspell-asm';
 import { parseComas } from './comas';
 import { parseOpeners } from './openers';
-import { rewrite, type Tone } from './ia';
+import { rewriteChecked, type Tone } from './ia';
 import { parseThesaurus, synonyms, type Thesaurus } from './sinonimos';
 
 async function load(): Promise<SpellEngine> {
@@ -120,7 +120,16 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
   if (msg.type === 'rewrite' && typeof msg.text === 'string') {
-    void rewrite(msg.text, msg.tone as Tone, LANGS[lang].bases[0]).then(sendResponse);
+    const text = msg.text;
+    const userWords = Array.isArray(msg.userWords) ? (msg.userWords as string[]) : [];
+    void engineFor(lang)
+      .then((engine) => {
+        // Inventada = lo que el corrector marca como error de ortografía en la versión de la IA.
+        const invented = (out: string) => engine.check(out, userWords).filter((r) => !r.kind || r.kind === 'spell').map((r) => r.word);
+        return rewriteChecked(text, msg.tone as Tone, LANGS[lang].bases[0], invented);
+      })
+      .then(sendResponse)
+      .catch((err: unknown) => sendResponse({ ok: false, error: 'fallo', detail: String(err) }));
     return true;
   }
   if (msg.type !== 'check' && msg.type !== 'suggest') return;

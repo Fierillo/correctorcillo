@@ -5,7 +5,7 @@ declare const chrome: {
     onMessage: {
       addListener(
         cb: (
-          message: { type?: string; target?: string; text?: string; word?: string; prev?: string; choice?: string; kind?: string; additions?: unknown; rule?: string; lang?: string; tone?: string },
+          message: { type?: string; target?: string; text?: string; word?: string; prev?: string; choice?: string; kind?: string; additions?: unknown; rule?: string; lang?: string; tone?: string; userWords?: unknown },
           sender: unknown,
           sendResponse: (response?: unknown) => void,
         ) => boolean | void,
