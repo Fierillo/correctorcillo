@@ -25,7 +25,7 @@ Todo corre en el navegador: sin red, sin enviar lo que escribís.
 - **Aperturas ¿ y ¡** (`aperturas.tsv.gz`): si una pregunta o exclamación cierra sin abrir.
 - **Comas** (`comas.tsv.gz`): marca solo las que el modelo da casi por seguras («Es caro pero vale» → «Es caro, pero vale»; «El, perro» → «El perro»).
 - **Aprendizaje local** mientras escribís: prioriza los typos que corregís seguido, suma tus pares de palabras al contexto y recuerda «No marcar acá».
-- **Opciones**: tu diccionario con buscador, de a 20 palabras por página, para agregar, editar y borrar; además ver, exportar e importar lo aprendido (palabras, correcciones, typos y bigramas).
+- **Opciones**: tu diccionario con buscador, de a 10 palabras por página, para agregar, editar y borrar (también varias a la vez, seleccionándolas); además ver, exportar e importar lo aprendido (palabras, correcciones, typos y bigramas).
 
 En la página, mientras escribís:
 

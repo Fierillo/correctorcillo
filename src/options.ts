@@ -62,6 +62,8 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
   };
 
   // Una palabra de mi diccionario: se puede editar ahí mismo (Enter guarda, Escape cancela) o borrar.
+  // Selección para borrar varias de una vez; sigue marcada al cambiar de página o buscar.
+  const selected = new Set<string>();
   const wordItem = (w: string) => {
     const li = item(w, () => void saveWords((ws) => removeWord(ws, w)).then(() => say(`Borrada «${w}».`)));
     const edit = h('button', { type: 'button', textContent: 'Editar', className: 'borrar editar' });
@@ -93,6 +95,15 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
       input.select();
     });
     li.append(h('span', { className: 'acciones' }, edit, li.lastElementChild!));
+    const box = h('input', { type: 'checkbox', className: 'marca', checked: selected.has(w) });
+    box.setAttribute('aria-label', `Seleccionar «${w}»`);
+    box.addEventListener('change', () => {
+      if (box.checked) selected.add(w);
+      else selected.delete(w);
+      updateBulk();
+    });
+    const name = li.firstElementChild!;
+    li.prepend(h('label', { className: 'palabra' }, box, name));
     return li;
   };
 
@@ -100,12 +111,49 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
   const filter = h('input', { type: 'search', id: 'filtro', placeholder: '🔍 Buscar palabra…' });
   filter.setAttribute('aria-label', 'Buscar en mi diccionario');
   // De a 20 por página: con cientos de palabras la lista se vuelve imposible.
-  const PER_PAGE = 20;
+  const PER_PAGE = 10;
   let page = 0;
   const prevBtn = h('button', { type: 'button', id: 'anterior', textContent: '← Anterior' });
   const nextBtn = h('button', { type: 'button', id: 'siguiente', textContent: 'Siguiente →' });
   const pageInfo = h('span', { id: 'pagina', className: 'ayuda' });
   const pager = h('div', { className: 'fila paginas' }, prevBtn, pageInfo, nextBtn);
+
+  // Borrar varias: «Seleccionar todas» marca las de la página que se ve.
+  const allBox = h('input', { type: 'checkbox', id: 'todas' });
+  const bulkDel = h('button', { type: 'button', id: 'borrar-seleccionadas', className: 'peligro' });
+  const clearSel = h('button', { type: 'button', id: 'deseleccionar', textContent: 'Deseleccionar' });
+  const bulk = h('div', { className: 'fila' }, h('label', { className: 'palabra' }, allBox, 'Seleccionar todas (esta página)'), bulkDel, clearSel);
+  let visible: string[] = [];
+  function updateBulk() {
+    for (const w of selected) if (!words.includes(w)) selected.delete(w);
+    bulkDel.textContent = `Borrar seleccionadas (${selected.size})`;
+    bulkDel.disabled = selected.size === 0;
+    clearSel.hidden = selected.size === 0;
+    allBox.checked = visible.length > 0 && visible.every((w) => selected.has(w));
+    allBox.indeterminate = !allBox.checked && visible.some((w) => selected.has(w));
+  }
+  allBox.addEventListener('change', () => {
+    for (const w of visible) {
+      if (allBox.checked) selected.add(w);
+      else selected.delete(w);
+    }
+    render();
+  });
+  clearSel.addEventListener('click', () => {
+    selected.clear();
+    render();
+  });
+  bulkDel.addEventListener('click', () => {
+    const list = [...selected];
+    if (!list.length) return;
+    const shownNames = list.slice(0, 5).map((w) => `«${w}»`).join(', ') + (list.length > 5 ? ` y ${list.length - 5} más` : '');
+    if (!deps.confirm(`¿Borrar ${list.length} ${list.length === 1 ? 'palabra' : 'palabras'} de tu diccionario? ${shownNames}`)) return;
+    void saveWords((ws) => ws.filter((w) => !selected.has(w))).then(() => {
+      selected.clear();
+      render();
+      say(`Borradas ${list.length} ${list.length === 1 ? 'palabra' : 'palabras'}.`);
+    });
+  });
   prevBtn.addEventListener('click', () => {
     page--;
     render();
@@ -237,7 +285,7 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     h('main', {},
       h('h1', { textContent: 'Correctorcillo' }),
       status,
-      section('palabras', wordTitle, addForm, filter, wordList, pager),
+      section('palabras', wordTitle, addForm, filter, bulk, wordList, pager),
       section('idioma-sec', h('h2', { textContent: 'Idioma' }),
         h('div', { className: 'fila' }, langSelect),
         h('p', { className: 'ayuda', textContent: 'Español (Rioplatense) es el completo: ortografía, contexto, signos, comas y gramática. Inglés y portugués revisan ortografía, espacios y puntuación. Con «+ Inglés (Estados Unidos)» las palabras en inglés no se marcan como error.' }),
@@ -272,7 +320,10 @@ export async function startOptions(doc: Document, area: Area, deps: Deps = brows
     const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
     page = Math.min(Math.max(page, 0), pages - 1);
     const from = page * PER_PAGE;
-    wordList.replaceChildren(...shown.slice(from, from + PER_PAGE).map(wordItem));
+    visible = shown.slice(from, from + PER_PAGE);
+    wordList.replaceChildren(...visible.map(wordItem));
+    bulk.hidden = !shown.length;
+    updateBulk();
     prevBtn.disabled = page === 0;
     nextBtn.disabled = page >= pages - 1;
     pager.hidden = shown.length <= PER_PAGE;
